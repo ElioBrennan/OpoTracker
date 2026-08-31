@@ -1,6 +1,6 @@
 import { store } from './storage/store.js';
 import { cargarPlantilla, validarPlantilla } from './templates/loader.js';
-import { toISODate, generarMes, esHabil, hoyISO } from './domain/calendar.js';
+import { toISODate, generarMes, esHabil, hoyISO, esRepasoRecurrente, ocurrenciasEnMes, proximasOcurrencias, generarRecurrencias } from './domain/calendar.js';
 import { progresoTema, progresoGlobal, etiquetaEstado } from './domain/progress.js';
 import { descargarJSON } from './storage/file.js';
 
@@ -366,20 +366,48 @@ function renderDetail() {
 
   // Repasos
   const repasosCfg = plantilla.metodoTrabajo.repasos;
-  html += `<div class="repasos"><h3 style="font-family:var(--font-hand)">Repasos espaciados</h3><p class="muted small">Se generan al marcar “Memorizado”. R10m no se mueve si cae en festivo; resto sí (siguiente hábil).</p>`;
+  html += `<div class="repasos"><h3 style="font-family:var(--font-hand)">Repasos espaciados</h3><p class="muted small">Se generan al marcar “Memorizado”. R10m no se mueve si cae en festivo; resto sí (siguiente hábil). <b>“3 meses” es recurrente: se repite cada 3 meses</b> y se ve en el calendario todas las veces.</p>`;
   if (!prog.repasos || Object.keys(prog.repasos).length===0) {
     html += `<p class="muted small">Sin repasos. Marca el tema como “Memorizado” para generarlos.</p>`;
     if (['empezado','esquematizado','memorizando','no-iniciado'].includes(prog.estado)) {
       html += `<button class="btn btn--small" id="btnForzarRepasos">Generar repasos ahora (usar hoy como fecha memorizado)</button>`;
     }
   } else {
+    // opts para recurrencias
+    const festivosSetDetail = new Set([
+      ...(fichero.calendario.diasNoHabiles || []),
+      ...(fichero.calendario.excepciones || []).filter(e=> !e.habil).map(e=> e.fecha)
+    ]);
+    const calendarioOptsDetail = { festivosSet: festivosSetDetail, recurrent: plantilla.maestros.diasNoHabilesRecurrentes || { sabado:true, domingo:true } };
     for (const rc of repasosCfg) {
       const r = prog.repasos[rc.id];
       if (!r) continue;
       const hecho = !!r.hecho;
-      const previsto = r.previsto || r.previstoHabil;
       const es10m = rc.id==='r10m';
-      html += `
+      const esRecurrente = esRepasoRecurrente(rc);
+      if (esRecurrente && prog.fechas?.memorizado) {
+        const todas = generarRecurrencias(prog.fechas.memorizado, rc, calendarioOptsDetail, { maxOcurrencias: 8 });
+        const proximas = proximasOcurrencias(prog.fechas.memorizado, rc, calendarioOptsDetail, hoyISO(), 4);
+        const previsto = r.previsto || r.previstoHabil;
+        html += `
+        <div class="repaso-row ${hecho?'is-hecho':''}" style="flex-direction:column; align-items:stretch; gap:6px; background:${hecho ? '#F0FDF4' : '#FFFBEB'}; border-color:${hecho ? '#BBF7D5' : '#FFE4A3'}">
+          <div style="display:flex; gap:8px; align-items:center; width:100%">
+            <input type="checkbox" ${hecho?'checked':''} data-repaso="${rc.id}">
+            <div style="flex:1">
+              <div><b>${rc.etiqueta} ↺</b> <span class="badge" style="background:#FFE4A3">Recurrente cada 3 meses</span> ${es10m?'<span class="muted small">(no desplaza)</span>':''}</div>
+              <div class="muted small">Primero previsto: ${formatFecha(previsto)} ${r.previstoOriginal && r.previstoOriginal!==r.previsto?`· original ${formatFecha(r.previstoOriginal)}`:''} ${hecho?`· hecho ${formatFecha(r.hecho)}`:''}</div>
+            </div>
+            <span class="badge">${hecho?'✓ Hecho':'Pendiente'}</span>
+          </div>
+          <div class="muted small" style="padding:6px 8px; background:white; border-radius:6px; border:1px dashed var(--border)">
+            <b>Se repite cada 3 meses (90 días)</b> — se ve en el calendario todas las veces que pasen 3 meses, no solo una.<br>
+            ${proximas.length ? `Próximas: ${proximas.map(o=> formatFecha(o.previstoHabil.slice(0,10)) + (o.desplazado ? ' <span class="muted small">(desplazado a hábil)</span>' : '')).join(' · ')}` : `Próximas 3: ${todas.slice(0,3).map(o=> formatFecha(o.previstoHabil)).join(' · ')}`}
+            ${todas.length>4 ? `<br><span class="muted small">+ ${todas.length-4} más generadas (hasta ~2 años). Cambia la fecha de memorizado para recalcular.</span>` : ''}
+          </div>
+        </div>`;
+      } else {
+        const previsto = r.previsto || r.previstoHabil;
+        html += `
         <div class="repaso-row ${hecho?'is-hecho':''}">
           <div class="repaso-row__left">
             <input type="checkbox" ${hecho?'checked':''} data-repaso="${rc.id}">
@@ -390,6 +418,7 @@ function renderDetail() {
           </div>
           <span class="badge">${hecho?'✓ Hecho':'Pendiente'}</span>
         </div>`;
+      }
     }
   }
   html += `</div>`;
@@ -586,16 +615,38 @@ function renderCalendario() {
   // para cada día, buscar repasos y notas
   // construir mapa repasos por fecha (solo fecha, sin hora)
   const repasosPorDia = new Map();
+  const repasoCfgMap = new Map(plantilla.metodoTrabajo.repasos.map(rc=>[rc.id, rc]));
+  const calendarioOpts = { festivosSet, recurrent };
+  // 1) Repasos NO recurrentes (r10m, r1d, r1s, r1m) — se muestran una sola vez en su fecha prevista
   for (const tema of plantilla.temas) {
     const prog = fichero.temas[tema.id];
     if (!prog?.repasos) continue;
     for (const [rid, r] of Object.entries(prog.repasos)) {
-      if (r.hecho) continue; // solo pendientes?
-      // mostrar todos pero destacar pendientes
+      const cfg = repasoCfgMap.get(rid);
+      if (cfg && esRepasoRecurrente(cfg)) continue; // r3m y recurrentes se expanden luego
+      if (r.hecho) continue; // solo pendientes
       const iso = (r.previsto || r.previstoHabil || '').slice(0,10);
       if (!iso) continue;
       if (!repasosPorDia.has(iso)) repasosPorDia.set(iso, []);
-      repasosPorDia.get(iso).push({ tema, rid });
+      repasosPorDia.get(iso).push({ tema, rid, recurrente: false });
+    }
+  }
+  // 2) Repasos recurrentes — "3m" es cada 3 meses, no solo una vez
+  // Se generan desde fechaMemorizado + offset y se repiten cada intervalo (90d) con desplazamiento a hábil.
+  for (const tema of plantilla.temas) {
+    const prog = fichero.temas[tema.id];
+    if (!prog?.fechas?.memorizado) continue;
+    if (prog.abandonado) continue;
+    for (const cfg of plantilla.metodoTrabajo.repasos) {
+      if (!esRepasoRecurrente(cfg)) continue;
+      const occs = ocurrenciasEnMes(prog.fechas.memorizado, cfg, calendarioOpts, year, month);
+      for (const o of occs) {
+        const iso = o.previstoHabil.slice(0,10);
+        // Para recurrentes no filtramos por hecho: deben verse todas las repeticiones futuras
+        // aunque la primera ya esté marcada como hecha, las siguientes n>0 deben seguir apareciendo.
+        if (!repasosPorDia.has(iso)) repasosPorDia.set(iso, []);
+        repasosPorDia.get(iso).push({ tema, rid: cfg.id, recurrente: true, n: o.n, ocurrencia: o });
+      }
     }
   }
   const notasPorDia = new Map();
@@ -622,7 +673,7 @@ function renderCalendario() {
         <div class="cal-day__num">${dia.dia}</div>
         <div class="cal-day__badges">
           ${!dia.habil ? `<span class="badge badge--mini" style="background:#E2E8F0">No hábil</span>` : ''}
-          ${repasos.slice(0,3).map(r=> `<span class="badge badge--mini" style="background:#BBF7D5">${r.tema.numero}. ${r.rid}</span>`).join('')}
+          ${repasos.slice(0,3).map(r=> `<span class="badge badge--mini" style="background:${r.recurrente ? '#FFE4A3' : '#BBF7D5'}" title="${r.recurrente ? 'Recurrente cada 3 meses · ocurrencia ' + (r.n+1) : ''}">${r.tema.numero}. ${r.rid}${r.recurrente ? ' ↺' : ''}</span>`).join('')}
           ${repasos.length>3 ? `<span class="muted small">+${repasos.length-3} más</span>` : ''}
           ${notas.slice(0,2).map(n=> `<span class="badge badge--mini" style="background:${n.color}; border-color:${n.color}">${n.texto.slice(0,14)}</span>`).join('')}
         </div>
@@ -652,20 +703,47 @@ function renderAgenda(iso) {
   $('#agendaDate').textContent = formatFecha(iso);
   let html = '';
 
-  // repasos ese día
+  // repasos ese día — incluye recurrentes cada 3 meses
   const repasosHoy = [];
+  const repasoCfgMapAgenda = new Map(plantilla.metodoTrabajo.repasos.map(rc=>[rc.id, rc]));
+  const festivosSetAgenda = new Set([
+    ...(fichero.calendario.diasNoHabiles || []),
+    ...(fichero.calendario.excepciones || []).filter(e=> !e.habil).map(e=> e.fecha)
+  ]);
+  const calendarioOptsAgenda = { festivosSet: festivosSetAgenda, recurrent: plantilla.maestros.diasNoHabilesRecurrentes || { sabado:true, domingo:true } };
   for (const tema of plantilla.temas) {
     const prog = fichero.temas[tema.id];
-    if (!prog?.repasos) continue;
-    for (const [rid, r] of Object.entries(prog.repasos)) {
-      const previsto = (r.previsto || r.previstoHabil || '').slice(0,10);
-      if (previsto===iso) repasosHoy.push({ tema, rid, r, prog });
+    if (!prog) continue;
+    // repasos no recurrentes
+    if (prog.repasos) {
+      for (const [rid, r] of Object.entries(prog.repasos)) {
+        const cfg = repasoCfgMapAgenda.get(rid);
+        if (cfg && esRepasoRecurrente(cfg)) continue; // se maneja como recurrente
+        const previsto = (r.previsto || r.previstoHabil || '').slice(0,10);
+        if (previsto===iso) repasosHoy.push({ tema, rid, r, prog, recurrente:false });
+      }
+    }
+    // repasos recurrentes (r3m cada 3 meses)
+    if (prog.fechas?.memorizado && !prog.abandonado) {
+      for (const cfg of plantilla.metodoTrabajo.repasos) {
+        if (!esRepasoRecurrente(cfg)) continue;
+        const occs = generarRecurrencias(prog.fechas.memorizado, cfg, calendarioOptsAgenda, { maxOcurrencias: 36 });
+        for (const o of occs) {
+          if (o.previstoHabil.slice(0,10) === iso) {
+            const r = prog.repasos?.[cfg.id] || { previsto: o.previsto, previstoHabil: o.previstoHabil, hecho: null };
+            repasosHoy.push({ tema, rid: cfg.id, r, prog, recurrente:true, n: o.n, ocurrencia: o });
+            break; // una ocurrencia por tema/cfg por día
+          }
+        }
+      }
     }
   }
   if (repasosHoy.length) {
     html += `<div class="muted small" style="margin-bottom:6px">Repasos previstos (${repasosHoy.length})</div>`;
-    for (const {tema, rid, r} of repasosHoy) {
-      html += `<div class="repaso-row ${r.hecho?'is-hecho':''}"><div><b>T${tema.numero}</b> ${tema.titulo.slice(0,48)} — ${rid} ${r.hecho?'✓':''}</div><button class="btn btn--small" data-toggle-repaso="${tema.id}:${rid}">${r.hecho?'Deshacer':'Hecho'}</button></div>`;
+    for (const {tema, rid, r, recurrente, n} of repasosHoy) {
+      const label = recurrente ? `${rid} ↺ cada 3m${n>0 ? ' · x'+(n+1) : ''}` : rid;
+      const extra = recurrente ? '<span class="muted small" title="Repaso de mantenimiento, se repite cada 3 meses"> (mantenimiento cada 3 meses)</span>' : '';
+      html += `<div class="repaso-row ${r.hecho?'is-hecho':''}"><div><b>T${tema.numero}</b> ${tema.titulo.slice(0,48)} — ${label} ${r.hecho?'✓':''}${extra}</div><button class="btn btn--small" data-toggle-repaso="${tema.id}:${rid}">${r.hecho?'Deshacer':'Hecho'}</button></div>`;
     }
   } else {
     html += `<p class="muted small">Sin repasos este día.</p>`;
@@ -707,22 +785,49 @@ function renderProximosRepasos() {
   const plantilla = store.state.plantilla;
   const fichero = store.state.fichero;
   if (!plantilla || !fichero) { $('#proximosRepasos').innerHTML=''; return; }
+  const festivosSet = new Set([
+    ...(fichero.calendario.diasNoHabiles || []),
+    ...(fichero.calendario.excepciones || []).filter(e=> !e.habil).map(e=> e.fecha)
+  ]);
+  const calendarioOpts = { festivosSet, recurrent: plantilla.maestros.diasNoHabilesRecurrentes || { sabado:true, domingo:true } };
+  const hoy = hoyISO();
+  const repasoCfgMap = new Map(plantilla.metodoTrabajo.repasos.map(rc=>[rc.id, rc]));
   const todos = [];
   for (const tema of plantilla.temas) {
     const prog = fichero.temas[tema.id];
-    if (!prog?.repasos) continue;
-    for (const [rid, r] of Object.entries(prog.repasos)) {
-      if (r.hecho) continue;
-      const fecha = r.previsto || r.previstoHabil;
-      if (!fecha) continue;
-      todos.push({ tema, rid, fecha: fecha.slice(0,10), raw: r });
+    if (!prog) continue;
+    if (prog.abandonado) continue;
+    // repasos no recurrentes
+    if (prog.repasos) {
+      for (const [rid, r] of Object.entries(prog.repasos)) {
+        const cfg = repasoCfgMap.get(rid);
+        if (cfg && esRepasoRecurrente(cfg)) continue;
+        if (r.hecho) continue;
+        const fecha = r.previsto || r.previstoHabil;
+        if (!fecha) continue;
+        const iso = fecha.slice(0,10);
+        if (iso < hoy) {
+          // aún mostrar atrasados, pero los incluimos igual (orden por fecha)
+        }
+        todos.push({ tema, rid, fecha: iso, raw: r, recurrente:false });
+      }
+    }
+    // repasos recurrentes — próximas ocurrencias cada 3 meses (solo la siguiente por tema para no saturar la lista)
+    if (prog.fechas?.memorizado) {
+      for (const cfg of plantilla.metodoTrabajo.repasos) {
+        if (!esRepasoRecurrente(cfg)) continue;
+        const prox = proximasOcurrencias(prog.fechas.memorizado, cfg, calendarioOpts, hoy, 1);
+        for (const o of prox) {
+          todos.push({ tema, rid: cfg.id, fecha: o.previstoHabil.slice(0,10), raw: prog.repasos?.[cfg.id] || { hecho:null }, recurrente:true, n: o.n, ocurrencia: o });
+        }
+      }
     }
   }
   todos.sort((a,b)=> a.fecha.localeCompare(b.fecha));
   const proximos = todos.slice(0,8);
   if (!proximos.length) { $('#proximosRepasos').innerHTML='<p class="muted small">Sin repasos pendientes. ¡Vas al día!</p>'; return; }
   $('#proximosRepasos').innerHTML = proximos.map(p=> `
-    <div class="repaso-row"><div><b>${formatFecha(p.fecha)}</b> — T${p.tema.numero} ${p.rid}<br><span class="muted small">${p.tema.titulo.slice(0,52)}</span></div><button class="btn btn--small" data-prox="${p.tema.id}:${p.rid}">✓</button></div>
+    <div class="repaso-row"><div><b>${formatFecha(p.fecha)}</b> — T${p.tema.numero} ${p.rid}${p.recurrente ? ' ↺' : ''}${p.recurrente && p.n>0 ? ' · x'+(p.n+1) : ''}<br><span class="muted small">${p.tema.titulo.slice(0,52)}${p.recurrente ? ' — mantenimiento cada 3 meses' : ''}</span></div><button class="btn btn--small" data-prox="${p.tema.id}:${p.rid}">✓</button></div>
   `).join('');
   $$('[data-prox]').forEach(btn=>{
     btn.addEventListener('click', ()=>{

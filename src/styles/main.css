@@ -131,6 +131,7 @@ a { color: var(--primary-600); }
 .legend-dot--nohabil { background:#E2E8F0; }
 .legend-dot--hoy { background: var(--primary); }
 .legend-dot--repaso { background:#BBF7D5; }
+.legend-dot--repaso-rec { background:#FFE4A3; }
 .legend-dot--nota { background:#FFF59D; }
 .card { background: var(--surface); border:1px solid var(--border); border-radius: var(--radius); padding:16px; box-shadow: var(--shadow); margin-bottom:16px; }
 .agenda-content { font-size:13px; }

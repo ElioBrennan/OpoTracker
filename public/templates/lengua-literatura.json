@@ -763,7 +763,9 @@
       {
         "id": "r3m",
         "etiqueta": "3 meses",
-        "offset": "90d"
+        "offset": "90d",
+        "recurrente": true,
+        "recurrenteInterval": "90d"
       }
     ]
   }

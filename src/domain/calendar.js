@@ -59,6 +59,141 @@ export function siguienteHabil(date, opts) {
 }
 
 /**
+ * Determina si un repaso es recurrente.
+ * - Si tiene campo `recurrente: true` o `recurrenteInterval` → sí.
+ * - Compatibilidad: r3m (3 meses) siempre es recurrente cada 3 meses.
+ * - También admite `recurrente: "90d"` como string intervalo.
+ */
+export function esRepasoRecurrente(repaso) {
+  if (!repaso) return false;
+  if (repaso.recurrente === true) return true;
+  if (typeof repaso.recurrente === 'string') return true;
+  if (repaso.recurrenteInterval) return true;
+  // Compatibilidad: r3m es mantenimiento recurrente cada 3 meses
+  if (repaso.id === 'r3m') return true;
+  return false;
+}
+
+/**
+ * Extrae días de un offset tipo "90d" o "30d". Devuelve null si no es en días.
+ */
+export function parseOffsetDias(offset) {
+  if (!offset || typeof offset !== 'string') return null;
+  if (offset.endsWith('d')) {
+    const n = parseInt(offset, 10);
+    return Number.isNaN(n) ? null : n;
+  }
+  return null;
+}
+
+/**
+ * Días del intervalo de recurrencia. Si el repaso define `recurrenteInterval` o
+ * `recurrente` como string "90d", lo usa; si no, usa su propio offset en días.
+ */
+export function intervaloRecurrenciaDias(repaso) {
+  if (!repaso) return null;
+  let raw = null;
+  if (typeof repaso.recurrente === 'string') raw = repaso.recurrente;
+  else if (typeof repaso.recurrenteInterval === 'string') raw = repaso.recurrenteInterval;
+  else if (typeof repaso.recurrenteInterval === 'number') return repaso.recurrenteInterval;
+  if (raw) {
+    // admite "90d" o número
+    if (raw.endsWith('d')) {
+      const n = parseInt(raw, 10);
+      if (!Number.isNaN(n)) return n;
+    }
+    const n = parseInt(raw, 10);
+    if (!Number.isNaN(n)) return n;
+  }
+  return parseOffsetDias(repaso.offset);
+}
+
+/**
+ * Genera N ocurrencias de un repaso recurrente a partir de fechaMemorizado.
+ * La ocurrencia 0 es fechaMemorizado + offset, la 1 es + offset + intervalo, etc.
+ * Cada ocurrencia se desplaza al siguiente hábil (excepto r10m).
+ * @param {string} fechaMemorizadoISO
+ * @param {Object} repaso - config { id, offset, ... }
+ * @param {Object} calendarioOpts - { festivosSet, recurrent }
+ * @param {Object} opts - { maxOcurrencias }
+ * @returns {Array} [{ n, previsto: "YYYY-MM-DD", previstoHabil: "YYYY-MM-DD", desplazado }]
+ */
+export function generarRecurrencias(fechaMemorizadoISO, repaso, calendarioOpts = {}, { maxOcurrencias = 48 } = {}) {
+  const base = new Date(fechaMemorizadoISO);
+  if (Number.isNaN(base.getTime())) return [];
+  const offsetDias = parseOffsetDias(repaso.offset);
+  if (offsetDias == null) return [];
+  const intervalo = intervaloRecurrenciaDias(repaso);
+  if (intervalo == null || intervalo <= 0) return [];
+
+  const es10m = repaso.id === 'r10m' || repaso.offset === '10m';
+  const result = [];
+  for (let n = 0; n < maxOcurrencias; n++) {
+    const totalDias = offsetDias + n * intervalo;
+    let previsto = addDays(base, totalDias);
+    let previstoHabil = previsto;
+    if (!es10m) {
+      const soloFecha = new Date(previsto.getFullYear(), previsto.getMonth(), previsto.getDate());
+      if (!esHabil(soloFecha, calendarioOpts)) {
+        const hab = siguienteHabil(soloFecha, calendarioOpts);
+        hab.setHours(previsto.getHours(), previsto.getMinutes(), previsto.getSeconds(), 0);
+        previstoHabil = hab;
+      }
+    }
+    // Para 10m guardar ISO con hora, para resto solo fecha
+    const es10mId = repaso.id === 'r10m';
+    const previstoStr = es10mId ? previsto.toISOString() : toISODate(previsto);
+    const habilStr = es10mId ? previstoHabil.toISOString() : toISODate(previstoHabil);
+    result.push({
+      n,
+      previsto: previstoStr,
+      previstoHabil: habilStr,
+      previstoHabilISO: habilStr.slice(0,10),
+      previstoISO: previstoStr.slice(0,10),
+      desplazado: previstoStr.slice(0,10) !== habilStr.slice(0,10)
+    });
+  }
+  return result;
+}
+
+/**
+ * Ocurrencias de un repaso recurrente que caen en un mes concreto.
+ * @param {string} fechaMemorizadoISO
+ * @param {Object} repaso
+ * @param {Object} calendarioOpts
+ * @param {number} year
+ * @param {number} month - 0-11
+ * @returns {Array} filtrado por mes
+ */
+export function ocurrenciasEnMes(fechaMemorizadoISO, repaso, calendarioOpts, year, month) {
+  // Generamos suficientes para cubrir cualquier mes dentro de ~12 años (48 * 90d ≈ 12 años)
+  const todas = generarRecurrencias(fechaMemorizadoISO, repaso, calendarioOpts, { maxOcurrencias: 48 });
+  return todas.filter(o => {
+    const iso = o.previstoHabil.slice(0,10);
+    const [y, m] = iso.split('-').map(Number);
+    return y === year && (m - 1) === month;
+  });
+}
+
+/**
+ * Próximas ocurrencias desde una fecha (inclusive) en adelante.
+ * @param {string} fechaMemorizadoISO
+ * @param {Object} repaso
+ * @param {Object} calendarioOpts
+ * @param {string} desdeISO - YYYY-MM-DD
+ * @param {number} count - cuántas devolver
+ */
+export function proximasOcurrencias(fechaMemorizadoISO, repaso, calendarioOpts, desdeISO, count = 6) {
+  const desde = desdeISO ? parseISODate(desdeISO.slice(0,10)) : new Date();
+  const todas = generarRecurrencias(fechaMemorizadoISO, repaso, calendarioOpts, { maxOcurrencias: 48 });
+  const filtradas = todas.filter(o => {
+    const iso = o.previstoHabil.slice(0,10);
+    return iso >= toISODate(desde);
+  });
+  return filtradas.slice(0, count);
+}
+
+/**
  * Calcula fechas de repasos tras memorizar un tema
  * @param {string} fechaMemorizadoISO - YYYY-MM-DD o ISO datetime para 10m
  * @param {Array} repasosConfig - [{id, etiqueta, offset}]
