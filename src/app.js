@@ -627,6 +627,134 @@ function openNotaDialog(nota=null) {
 }
 function closeNotaDialog() { $('#dialogNota').close(); editingNotaId=null; }
 
+// ---- Ajustes: gestión de temas (full width) ----
+let ajustesTemasBusqueda = '';
+let ajustesTemasFiltroAgrup = 'todas';
+let ajustesTemasFiltroLibro = 'todos';
+
+function renderMaestroTemas() {
+  const plantilla = store.state.plantilla;
+  const wrap = $('#maestroTemas');
+  const info = $('#ajustesTemasInfo');
+  if (!plantilla || !wrap) return;
+
+  // Poblar filtros del toolbar
+  const selAgrup = $('#ajustesFiltroAgrup');
+  const selLibro = $('#ajustesFiltroLibro');
+  if (selAgrup && selAgrup.options.length <= 1) {
+    // se puebla dinámicamente en cada render si cambia plantilla
+  }
+  if (selAgrup) {
+    const current = ajustesTemasFiltroAgrup;
+    selAgrup.innerHTML = `<option value="todas">Todas las temáticas</option>` + plantilla.maestros.agrupaciones.map(a=> `<option value="${a.id}" ${a.id===current?'selected':''}>${a.nombre}</option>`).join('');
+  }
+  if (selLibro) {
+    const currentL = ajustesTemasFiltroLibro;
+    selLibro.innerHTML = `<option value="todos">Todos los libros</option><option value="sin-libro" ${currentL==='sin-libro'?'selected':''}>Sin libro</option>` + plantilla.maestros.libros.map(l=> `<option value="${l.id}" ${l.id===currentL?'selected':''}>${l.nombre}</option>`).join('');
+  }
+
+  let temas = [...plantilla.temas].sort((a,b)=> a.numero - b.numero);
+  const total = temas.length;
+
+  if (ajustesTemasBusqueda) {
+    const q = ajustesTemasBusqueda.toLowerCase();
+    temas = temas.filter(t=> String(t.numero).includes(q) || t.titulo.toLowerCase().includes(q) || t.id.toLowerCase().includes(q));
+  }
+  if (ajustesTemasFiltroAgrup !== 'todas') temas = temas.filter(t=> t.agrupacionId === ajustesTemasFiltroAgrup);
+  if (ajustesTemasFiltroLibro !== 'todos') {
+    if (ajustesTemasFiltroLibro === 'sin-libro') temas = temas.filter(t=> !t.libroId);
+    else temas = temas.filter(t=> t.libroId === ajustesTemasFiltroLibro);
+  }
+
+  if (info) info.textContent = `${temas.length} de ${total} temas${temas.length!==total?' (filtrados)':''} — editar título, temática y libro se guarda al instante.`;
+
+  if (temas.length===0) {
+    wrap.innerHTML = `<p class="muted small" style="padding:16px; text-align:center">Sin temas con esos filtros.</p>`;
+    return;
+  }
+
+  let html = `<table class="temas-table"><thead><tr><th style="width:48px">Nº</th><th>Título</th><th>Temática</th><th>Libro</th><th style="width:72px">Acciones</th></tr></thead><tbody>`;
+  for (const tema of temas) {
+    html += `<tr data-tema-row="${tema.id}">
+      <td class="tema-num">${tema.numero}</td>
+      <td><input class="input input--tabla tema-titulo-input" data-tema-titulo="${tema.id}" value="${tema.titulo.replace(/"/g,'&quot;')}" /></td>
+      <td><select class="select select--tabla" data-tema-agrup="${tema.id}">${plantilla.maestros.agrupaciones.map(a=> `<option value="${a.id}" ${a.id===tema.agrupacionId?'selected':''}>${a.nombre}</option>`).join('')}</select></td>
+      <td><select class="select select--tabla" data-tema-libro="${tema.id}"><option value="">Sin libro</option>${plantilla.maestros.libros.map(l=> `<option value="${l.id}" ${l.id===tema.libroId?'selected':''}>${l.nombre}</option>`).join('')}</select></td>
+      <td><button class="btn btn--small btn--ghost" data-del-tema="${tema.id}" title="Borrar tema">✕</button></td>
+    </tr>`;
+  }
+  html += `</tbody></table>`;
+  wrap.innerHTML = html;
+
+  // binds
+  wrap.querySelectorAll('input[data-tema-titulo]').forEach(inp=>{
+    let tOut;
+    inp.addEventListener('input', ()=>{
+      clearTimeout(tOut);
+      tOut = setTimeout(()=>{
+        const tema = plantilla.temas.find(t=>t.id===inp.dataset.temaTitulo);
+        if (tema) { tema.titulo = inp.value.trim(); store._guardarEnLocalStorage(); store.notify(); }
+      }, 400);
+    });
+    inp.addEventListener('change', ()=>{
+      const tema = plantilla.temas.find(t=>t.id===inp.dataset.temaTitulo);
+      if (tema) { tema.titulo = inp.value.trim(); store._guardarEnLocalStorage(); toast('Título actualizado'); }
+    });
+  });
+  wrap.querySelectorAll('select[data-tema-agrup]').forEach(sel=>{
+    sel.addEventListener('change', ()=>{
+      const tema = plantilla.temas.find(t=>t.id===sel.dataset.temaAgrup);
+      if (tema) { tema.agrupacionId = sel.value; store._guardarEnLocalStorage(); store.notify(); toast('Temática asignada'); }
+    });
+  });
+  wrap.querySelectorAll('select[data-tema-libro]').forEach(sel=>{
+    sel.addEventListener('change', ()=>{
+      const tema = plantilla.temas.find(t=>t.id===sel.dataset.temaLibro);
+      if (tema) { tema.libroId = sel.value || null; store._guardarEnLocalStorage(); store.notify(); toast('Libro asignado'); }
+    });
+  });
+  wrap.querySelectorAll('button[data-del-tema]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const id = btn.dataset.delTema;
+      const tema = plantilla.temas.find(t=>t.id===id);
+      if (!tema) return;
+      if (!confirm(`¿Borrar tema ${tema.numero}. ${tema.titulo.slice(0,60)}? También se borrará su progreso.`)) return;
+      plantilla.temas = plantilla.temas.filter(t=>t.id!==id);
+      // borrar progreso asociado
+      if (store.state.fichero?.temas?.[id]) { delete store.state.fichero.temas[id]; }
+      store._guardarEnLocalStorage();
+      store.notify();
+      toast('Tema borrado');
+    });
+  });
+}
+
+function addTemaDesdeAjustes() {
+  const plantilla = store.state.plantilla;
+  if (!plantilla) { toast('Carga una plantilla primero'); return; }
+  const maxNum = Math.max(0, ...plantilla.temas.map(t=>t.numero));
+  const nextNum = maxNum + 1;
+  const agrupDefault = plantilla.maestros.agrupaciones[0]?.id || 'lengua';
+  const id = `t${String(nextNum).padStart(2,'0')}${Date.now().toString(36).slice(-2)}`;
+  plantilla.temas.push({
+    id,
+    numero: nextNum,
+    titulo: `Nuevo tema ${nextNum}`,
+    agrupacionId: agrupDefault,
+    libroId: null,
+    subtemas: [],
+    indiceMarkdown: ''
+  });
+  // ordenar por numero
+  plantilla.temas.sort((a,b)=> a.numero - b.numero);
+  store._guardarEnLocalStorage();
+  store.notify();
+  // enfocar filtro para verlo
+  ajustesTemasBusqueda = '';
+  const el = $('#ajustesBuscarTema'); if (el) el.value='';
+  toast(`Tema ${nextNum} añadido`);
+}
+
 // ---- Ajustes Maestros ----
 function renderMaestros() {
   const plantilla = store.state.plantilla;
@@ -956,6 +1084,22 @@ async function init() {
     $('#newExcepcionFecha').value=''; $('#newExcepcionMotivo').value='';
     toast('Excepción añadida');
   });
+
+  // Ajustes — temas toolbar
+  $('#ajustesBuscarTema')?.addEventListener('input', (e)=>{
+    ajustesTemasBusqueda = e.target.value;
+    renderMaestroTemas();
+  });
+  $('#ajustesFiltroAgrup')?.addEventListener('change', (e)=>{
+    ajustesTemasFiltroAgrup = e.target.value;
+    renderMaestroTemas();
+  });
+  $('#ajustesFiltroLibro')?.addEventListener('change', (e)=>{
+    ajustesTemasFiltroLibro = e.target.value;
+    renderMaestroTemas();
+  });
+  $('#btnAddTema')?.addEventListener('click', ()=> addTemaDesdeAjustes());
+
   $('#btnExportPlantilla').addEventListener('click', ()=>{
     if (!store.state.plantilla) return;
     descargarJSON(store.state.plantilla, `plantilla-${store.state.plantilla.meta.id}.json`);
@@ -982,6 +1126,7 @@ async function init() {
     renderCalendario();
     renderNotas();
     renderMaestros();
+    renderMaestroTemas();
   });
 
   // carga inicial: si hay plantilla en LS, usarla; si no, intentar cargar lengua por defecto sin sobrescribir fichero si ya hay uno
@@ -1015,6 +1160,7 @@ async function init() {
   renderCalendario();
   renderNotas();
   renderMaestros();
+  renderMaestroTemas();
 
   // redirect de 404.html
   const redirect = sessionStorage.redirect;

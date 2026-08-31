@@ -158,7 +158,19 @@
 
       <!-- AJUSTES -->
       <section id="view-ajustes" class="view">
-        <div class="ajustes-grid">
+        <div class="ajustes-stack">
+          <div class="card">
+            <h3 class="card-title">Configuración de temas — asignar temáticas y libros</h3>
+            <p class="muted small">Edita el título, cambia la temática y el libro de cada tema. Los cambios se guardan en la plantilla (exporta la plantilla para persistirlos). Los temas nuevos se numeran automáticamente.</p>
+            <div class="temas-toolbar">
+              <input id="ajustesBuscarTema" type="search" placeholder="Buscar por nº o título..." class="input" style="flex:1; min-width:220px" />
+              <select id="ajustesFiltroAgrup" class="select" style="max-width:200px"><option value="todas">Todas las temáticas</option></select>
+              <select id="ajustesFiltroLibro" class="select" style="max-width:200px"><option value="todos">Todos los libros</option></select>
+              <button class="btn btn--primary" id="btnAddTema">+ Añadir tema</button>
+            </div>
+            <div id="ajustesTemasInfo" class="muted small" style="margin:8px 0"></div>
+            <div id="maestroTemas" class="temas-table-wrap"></div>
+          </div>
           <div class="card">
             <h3 class="card-title">Datos maestros — Temáticas</h3>
             <div id="maestroAgrupaciones"></div>
@@ -176,7 +188,7 @@
               <select id="newLibroAgrup" class="select select--small"></select>
               <button class="btn btn--small" id="btnAddLibro">Añadir</button>
             </div>
-            <p class="muted small">Los temas sin libro (asignación manual pendiente) aparecen como “Sin libro”.</p>
+            <p class="muted small">Los temas sin libro aparecen como “Sin libro”. Cambiar el libro de un tema se hace arriba, en “Configuración de temas”.</p>
           </div>
           <div class="card">
             <h3 class="card-title">Días no hábiles y festivos</h3>

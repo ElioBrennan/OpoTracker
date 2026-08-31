@@ -146,13 +146,31 @@ a { color: var(--primary-600); }
 .note-sticky__actions { display:flex; gap:6px; margin-top:8px; }
 .notas-filtros { display:flex; gap:8px; align-items:center; margin-top:12px; }
 
-/* Ajustes */
+/* Ajustes — cada sección ocupa todo el horizontal */
+.ajustes-stack { display:flex; flex-direction:column; gap:16px; }
+.ajustes-stack .card { width:100%; }
 .ajustes-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:16px; }
 .maestro-list { display:flex; flex-direction:column; gap:8px; }
 .maestro-row { display:flex; gap:8px; align-items:center; justify-content:space-between; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background: white; }
-.maestro-add { display:flex; gap:8px; margin-top:10px; }
+.maestro-add { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
 .muted { color: var(--muted); }
 .small { font-size:12px; }
+
+/* Ajustes — tabla de temas */
+.temas-toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0 8px; }
+.temas-table-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:10px; background:white; }
+.temas-table { width:100%; border-collapse:collapse; font-size:13px; min-width:720px; }
+.temas-table th { text-align:left; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; padding:10px 8px; border-bottom:1px solid var(--border); background:#F8FAFF; position:sticky; top:0; }
+.temas-table td { padding:8px; border-bottom:1px solid var(--border); vertical-align:top; }
+.temas-table tr:last-child td { border-bottom:none; }
+.temas-table input.input--tabla { padding:6px 8px; font-size:13px; }
+.temas-table select.select--tabla { padding:6px 8px; font-size:12px; min-width:140px; }
+.tema-num { font-family:var(--font-hand); font-weight:700; color:var(--muted); text-align:center; min-width:36px; }
+.tema-titulo-input { min-width:260px; }
+@media (max-width: 900px) {
+  .temas-table { min-width: 0; }
+  .tema-titulo-input { min-width: 160px; }
+}
 
 /* Colors */
 .color-picker { display:flex; gap:8px; align-items:center; }
