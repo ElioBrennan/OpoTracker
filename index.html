@@ -244,6 +244,22 @@
       </form>
     </dialog>
 
+    <!-- Dialog seleccionar fecha/hora de estado -->
+    <dialog id="dialogEstadoFecha" class="dialog">
+      <form method="dialog" id="formEstadoFecha" class="dialog__form">
+        <h3 id="estadoFechaTitle">Asignar estado</h3>
+        <p class="muted small" id="estadoFechaDesc"></p>
+        <label class="field"><span class="field__label">Fecha y hora</span><input type="datetime-local" id="estadoFechaInput" class="input" required></label>
+        <menu class="dialog__actions">
+          <button type="button" class="btn btn--ghost" id="btnCancelarEstadoFecha">Cancelar</button>
+          <button type="submit" class="btn btn--primary" id="btnConfirmarEstadoFecha">Confirmar</button>
+        </menu>
+        <div style="margin-top:8px; text-align:right" id="estadoFechaQuitarWrap" class="hidden">
+          <button type="button" class="btn btn--small btn--ghost" id="btnQuitarEstadoFecha" style="color:#DC2626; border-color:#FECDD3">✕ Quitar este estado (desasignar fecha)</button>
+        </div>
+      </form>
+    </dialog>
+
     <!-- Toast -->
     <div id="toast" class="toast hidden"></div>
   </div>

@@ -32,6 +32,76 @@ function formatFecha(iso) {
   const [y,m,d] = iso.split('-');
   return `${d}/${m}/${y}`;
 }
+function toDatetimeLocalValue(iso) {
+  if (!iso) return '';
+  try {
+    if (iso.includes('T')) {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso.slice(0,16);
+      const pad = (n) => String(n).padStart(2,'0');
+      return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    } else {
+      // solo fecha YYYY-MM-DD -> a las 09:00 por defecto para que no sea medianoche, pero mostramos 00:00 para edición neutra
+      return `${iso}T00:00`;
+    }
+  } catch { return ''; }
+}
+function nowDatetimeLocalValue() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+const ESTADO_A_FECHA = {
+  'empezado': 'empezado',
+  'esquematizado': 'esquematizado',
+  'memorizando': 'memorizacionInicio',
+  'memorizado': 'memorizado',
+  'repaso-pendiente': 'memorizado',
+  'completado': 'memorizado'
+};
+const FECHA_A_LABEL = {
+  'empezado': 'Empezado (leer y subrayar)',
+  'esquematizado': 'Esquematizado',
+  'memorizacionInicio': 'Memorizando desde',
+  'memorizado': 'Memorizado'
+};
+
+// ---- Dialogo estado fecha/hora ----
+let estadoFechaPending = { temaId: null, nuevoEstado: null };
+function openEstadoFechaDialog(temaId, nuevoEstado, fechaPrefill = null) {
+  estadoFechaPending = { temaId, nuevoEstado };
+  const dialog = $('#dialogEstadoFecha');
+  const input = $('#estadoFechaInput');
+  const title = $('#estadoFechaTitle');
+  const desc = $('#estadoFechaDesc');
+  const quitarWrap = $('#estadoFechaQuitarWrap');
+  const prog = store.state.fichero?.temas?.[temaId];
+  const clave = ESTADO_A_FECHA[nuevoEstado];
+  const fechaExistente = clave ? prog?.fechas?.[clave] : null;
+
+  const etiqueta = etiquetaEstado(nuevoEstado);
+  title.textContent = fechaExistente ? `Editar ${etiqueta}` : `Asignar ${etiqueta}`;
+  desc.textContent = fechaExistente
+    ? `Ya existe fecha ${formatFecha(fechaExistente)}. Elige nuevo día/hora o quita el estado.`
+    : `Elige el día y la hora para "${etiqueta}". Se guardará con esa fecha.`;
+
+  // valor por defecto: fecha existente o fechaPrefill o ahora
+  const valor = fechaPrefill || (fechaExistente ? toDatetimeLocalValue(fechaExistente) : nowDatetimeLocalValue());
+  input.value = valor;
+
+  // mostrar botón quitar si hay fecha existente
+  if (fechaExistente && clave) {
+    quitarWrap.classList.remove('hidden');
+  } else {
+    quitarWrap.classList.add('hidden');
+  }
+  dialog.showModal();
+}
+function closeEstadoFechaDialog() {
+  $('#dialogEstadoFecha')?.close();
+  estadoFechaPending = { temaId: null, nuevoEstado: null };
+}
+
 function agrupColor(agrupId) {
   const plantilla = store.state.plantilla;
   if (!plantilla) return '#E2E8F0';
@@ -228,19 +298,36 @@ function renderDetail() {
           <option value="memorizado" ${['memorizado','repaso-pendiente','completado'].includes(prog.estado)?'selected':''}>Memorizado</option>
           <option value="completado" ${prog.estado==='completado'?'selected':''}>Completado (forzar)</option>
         </select>
+        ${prog.estado!=='no-iniciado' ? `<button class="btn btn--small btn--ghost" id="btnQuitarEstado" title="Desasignar estado actual (quita su fecha)">✕ Quitar estado</button>` : ''}
         <button class="btn btn--small ${prog.abandonado?'btn--primary':''}" id="btnToggleAbandono">${prog.abandonado?'Recuperar':'Abandonar'}</button>
         <button class="btn btn--small" id="btnCerrarDetalle">Cerrar</button>
       </div>
     </div>
   `;
 
-  // timeline fechas
+  // timeline fechas — editable con día/hora y opción de desasignar
   const fechas = prog.fechas || {};
-  html += `<div class="timeline">`;
-  html += fechas.empezado ? `<span class="timeline__item">📖 Empezado: ${formatFecha(fechas.empezado)}</span>` : `<span class="timeline__item" style="opacity:.6">📖 Empezado: —</span>`;
-  html += fechas.esquematizado ? `<span class="timeline__item">🗂️ Esquematizado: ${formatFecha(fechas.esquematizado)}</span>` : `<span class="timeline__item" style="opacity:.6">🗂️ Esquematizado: —</span>`;
-  html += fechas.memorizacionInicio ? `<span class="timeline__item">🧠 Memorizando desde: ${formatFecha(fechas.memorizacionInicio)}</span>` : ``;
-  html += fechas.memorizado ? `<span class="timeline__item">✅ Memorizado: ${formatFecha(fechas.memorizado)}</span>` : ``;
+  const fasesTimeline = [
+    { clave:'empezado', icon:'📖', label:'Empezado' },
+    { clave:'esquematizado', icon:'🗂️', label:'Esquematizado' },
+    { clave:'memorizacionInicio', icon:'🧠', label:'Memorizando desde' },
+    { clave:'memorizado', icon:'✅', label:'Memorizado' },
+  ];
+  html += `<div class="timeline timeline--editable" style="flex-direction:column; gap:8px">`;
+  html += `<div class="muted small" style="margin-bottom:2px">Fechas por fase — elige día y hora. Puedes asignar o quitar cada fase de forma independiente.</div>`;
+  for (const f of fasesTimeline) {
+    const val = fechas[f.clave];
+    const has = !!val;
+    html += `
+      <div class="timeline__row" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; background:${has?'var(--primary-100)':'white'}; border:1px solid var(--border); border-radius:8px">
+        <span style="min-width:170px; font-size:13px">${f.icon} ${f.label}: <b>${has?formatFecha(val):'—'}</b></span>
+        <input type="datetime-local" class="input input--small timeline__input" style="max-width:210px; flex:1" data-fecha-clave="${f.clave}" value="${toDatetimeLocalValue(val)}">
+        ${has
+          ? `<button class="btn btn--small btn--ghost" data-clear-fecha="${f.clave}" title="Desasignar este estado (borra su fecha)">✕ Quitar</button>`
+          : `<button class="btn btn--small btn--primary" data-asignar-fecha="${f.clave}">Asignar</button>`
+        }
+      </div>`;
+  }
   html += `</div>`;
   if (estado==='abandonado') html += `<p class="muted small" style="background:#FFF1F2; padding:8px; border-radius:8px; border:1px solid #FFE4E6">Tema abandonado — no cuenta para el porcentaje global.</p>`;
 
@@ -311,10 +398,91 @@ function renderDetail() {
 
   detailEl.innerHTML = html;
 
-  // binds
-  $('#selectEstado').addEventListener('change', (e)=>{
-    store.setTemaEstado(temaId, e.target.value);
+  // binds — selector de estado con fecha/hora
+  const selectEstado = $('#selectEstado');
+  let estadoPrevio = prog.estado;
+  selectEstado?.addEventListener('change', (e)=>{
+    const nuevoEstado = e.target.value;
+    // si es el mismo, no hacer nada
+    if (nuevoEstado === estadoPrevio) return;
+    // no-iniciado: desasignar (limpiar todo) con confirmación
+    if (nuevoEstado === 'no-iniciado') {
+      if (confirm('¿Quitar el estado y borrar todas las fechas de este tema? Esta acción desasigna todos los estados.')) {
+        store.desasignarEstado(temaId, 'no-iniciado');
+        toast('Estado quitado — tema sin iniciar');
+      } else {
+        e.target.value = estadoPrevio;
+      }
+      return;
+    }
+    // para el resto, abrir diálogo para elegir día/hora
+    estadoPrevio = nuevoEstado; // para que al cancelar podamos restaurar visualmente tras notify
+    openEstadoFechaDialog(temaId, nuevoEstado);
+    // restaurar visualmente el select al estado real tras cerrar diálogo (renderDetail lo re-renderizará)
+    // mantener el valor tentativo hasta confirmación; si cancela, el siguiente notify lo restaura
   });
+  $('#btnQuitarEstado')?.addEventListener('click', ()=>{
+    const estadoActual = store.state.fichero.temas[temaId]?.estado || 'no-iniciado';
+    if (confirm(`¿Desasignar el estado "${etiquetaEstado(estadoActual)}"? Se borrará su fecha.`)) {
+      store.desasignarEstado(temaId, estadoActual);
+      toast('Estado desasignado');
+    }
+  });
+  // timeline fecha/hora editable
+  detailEl.querySelectorAll('input[data-fecha-clave]').forEach(inp=>{
+    inp.addEventListener('change', ()=>{
+      const clave = inp.dataset.fechaClave;
+      const val = inp.value;
+      const progActual = store.state.fichero.temas[temaId];
+      if (!val) {
+        // si vacían el input, interpretamos como quitar
+        if (confirm('¿Borrar la fecha de esta fase?')) store.clearFecha(temaId, clave);
+        else inp.value = toDatetimeLocalValue(progActual?.fechas?.[clave]);
+        return;
+      }
+      if (clave==='memorizado' && progActual?.repasos && Object.keys(progActual.repasos).length>0) {
+        const tieneHechos = Object.values(progActual.repasos).some(r=>r.hecho);
+        if (tieneHechos) {
+          if (!confirm('Cambiar la fecha de memorizado recalculará todos los repasos y borrará el progreso de repasos hechos. ¿Continuar?')) {
+            inp.value = toDatetimeLocalValue(progActual?.fechas?.[clave]);
+            return;
+          }
+        } else if (!confirm('Cambiar la fecha de memorizado recalculará todas las fechas de repaso. ¿Continuar?')) {
+          inp.value = toDatetimeLocalValue(progActual?.fechas?.[clave]);
+          return;
+        }
+      }
+      store.setFecha(temaId, clave, val);
+      toast(`${FECHA_A_LABEL[clave] || clave} actualizado a ${formatFecha(val)}`);
+    });
+  });
+  detailEl.querySelectorAll('button[data-clear-fecha]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const clave = btn.dataset.clearFecha;
+      if (confirm(`¿Desasignar "${FECHA_A_LABEL[clave] || clave}"? Se borrará su fecha${clave==='memorizado'?' y los repasos':''}.`)) {
+        store.clearFecha(temaId, clave);
+        toast('Fecha quitada');
+      }
+    });
+  });
+  detailEl.querySelectorAll('button[data-asignar-fecha]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const clave = btn.dataset.asignarFecha;
+      const inp = detailEl.querySelector(`input[data-fecha-clave="${clave}"]`);
+      let val = inp?.value;
+      if (!val) val = nowDatetimeLocalValue();
+      // si el input estaba vacío, abrir diálogo para elegir con precisión; si ya tenía valor, usarlo
+      // para memorizado, si no hay valor, abrir diálogo de estado memorizado para coherencia
+      const estadoParaClave = { 'empezado':'empezado', 'esquematizado':'esquematizado', 'memorizacionInicio':'memorizando', 'memorizado':'memorizado' }[clave];
+      if (!inp?.value) {
+        openEstadoFechaDialog(temaId, estadoParaClave, val);
+      } else {
+        store.setFecha(temaId, clave, val);
+        toast('Fecha asignada');
+      }
+    });
+  });
+
   $('#btnToggleAbandono').addEventListener('click', ()=> store.toggleAbandono(temaId));
   $('#btnCerrarDetalle').addEventListener('click', ()=> { location.hash=''; store.setUI({ temaSeleccionado: null }); });
   $('#btnVolverIndice2').addEventListener('click', ()=> { location.hash=''; store.setUI({ temaSeleccionado: null }); });
@@ -1047,6 +1215,48 @@ async function init() {
   });
   $('#filtroNotaFecha').addEventListener('change', ()=> renderNotas());
   $('#btnLimpiarFiltroNota').addEventListener('click', ()=> { $('#filtroNotaFecha').value=''; renderNotas(); });
+
+  // dialogo estado fecha/hora
+  $('#btnCancelarEstadoFecha')?.addEventListener('click', ()=> {
+    closeEstadoFechaDialog();
+    store.notify(); // restaura select si se canceló
+  });
+  $('#dialogEstadoFecha')?.addEventListener('cancel', ()=>{
+    // Esc
+    setTimeout(()=> store.notify(), 0);
+  });
+  $('#dialogEstadoFecha')?.addEventListener('close', ()=> {
+    // si se cerró sin confirmar, restaurar
+    if (estadoFechaPending.temaId) {
+      store.notify();
+    }
+    estadoFechaPending = { temaId:null, nuevoEstado:null };
+  });
+  $('#btnQuitarEstadoFecha')?.addEventListener('click', ()=>{
+    const { temaId, nuevoEstado } = estadoFechaPending;
+    if (!temaId || !nuevoEstado) return;
+    const clave = ESTADO_A_FECHA[nuevoEstado];
+    if (clave) {
+      if (confirm(`¿Desasignar "${FECHA_A_LABEL[clave] || clave}"? Se borrará su fecha${clave==='memorizado'?' y los repasos':''}.`)) {
+        store.clearFecha(temaId, clave);
+        toast('Estado desasignado');
+        closeEstadoFechaDialog();
+      }
+    } else if (nuevoEstado==='no-iniciado') {
+      store.desasignarEstado(temaId, 'no-iniciado');
+      closeEstadoFechaDialog();
+    }
+  });
+  $('#formEstadoFecha')?.addEventListener('submit', (e)=>{
+    e.preventDefault();
+    const { temaId, nuevoEstado } = estadoFechaPending;
+    const val = $('#estadoFechaInput').value;
+    if (!temaId || !nuevoEstado) return;
+    if (!val) { toast('Selecciona fecha y hora'); return; }
+    store.setTemaEstado(temaId, nuevoEstado, val);
+    toast(`${etiquetaEstado(nuevoEstado)} asignado a ${formatFecha(val)}`);
+    closeEstadoFechaDialog();
+  });
 
   // maestros adds
   $('#btnAddAgrup').addEventListener('click', ()=>{

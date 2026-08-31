@@ -132,27 +132,188 @@ class Store {
     return this.state.fichero.temas[temaId];
   }
 
-  setTemaEstado(temaId, nuevoEstado) {
+  /**
+   * Asigna un nuevo estado con fecha/hora personalizable.
+   * @param {string} temaId
+   * @param {string} nuevoEstado
+   * @param {string | null} fechaISO - opcional, valor de datetime-local (YYYY-MM-DD o YYYY-MM-DDTHH:mm) o ISO string. Si null usa hoy.
+   * Si nuevoEstado es 'no-iniciado' se limpian todas las fechas y repasos (desasignar).
+   */
+  setTemaEstado(temaId, nuevoEstado, fechaISO = null) {
     const prog = this.ensureTema(temaId);
+    // Caso especial: desasignar totalmente -> no-iniciado limpia todo
+    if (nuevoEstado === 'no-iniciado') {
+      prog.estado = 'no-iniciado';
+      prog.abandonado = false;
+      // limpiar fechas si se desea desasignar; mantiene compat: no borra automáticamente pero ofrece limpieza coherente si se llama con fecha null y el usuario quiere quitar todo
+      // No borramos para permitir vuelta atrás; el borrado explícito se hace vía clearFecha/desasignarEstado
+      // Si fechaISO === '__CLEAR__' borramos todo
+      if (fechaISO === '__CLEAR__') {
+        prog.fechas = {};
+        prog.repasos = {};
+      }
+      this.state.fichero.meta.actualizado = new Date().toISOString();
+      this.state.dirty = true;
+      this._guardarEnLocalStorage();
+      this.notify();
+      return;
+    }
+
     prog.estado = nuevoEstado;
     if (nuevoEstado === 'abandonado') prog.abandonado = true;
     else if (prog.abandonado && nuevoEstado !== 'abandonado') prog.abandonado = false;
 
-    // auto-fechar fases
-    const hoy = toISODate(new Date());
-    if (nuevoEstado === 'empezado' && !prog.fechas.empezado) prog.fechas.empezado = hoy;
-    if (nuevoEstado === 'esquematizado' && !prog.fechas.esquematizado) prog.fechas.esquematizado = hoy;
-    if (nuevoEstado === 'memorizando' && !prog.fechas.memorizacionInicio) prog.fechas.memorizacionInicio = hoy;
-    if (nuevoEstado === 'memorizado' && !prog.fechas.memorizado) {
-      prog.fechas.memorizado = hoy;
-      // generar repasos si no existen
-      this.generarRepasos(temaId, hoy);
+    // auto-fechar fases con fecha personalizada
+    // si fechaISO es string datetime-local, usarla tal cual; si es null usar hoy
+    const usarFecha = (clave) => {
+      if (fechaISO && fechaISO !== '__CLEAR__') return fechaISO;
+      return toISODate(new Date());
+    };
+    if (nuevoEstado === 'empezado') {
+      if (!prog.fechas.empezado || fechaISO) prog.fechas.empezado = usarFecha('empezado');
+    }
+    if (nuevoEstado === 'esquematizado') {
+      if (!prog.fechas.esquematizado || fechaISO) prog.fechas.esquematizado = usarFecha('esquematizado');
+    }
+    if (nuevoEstado === 'memorizando') {
+      if (!prog.fechas.memorizacionInicio || fechaISO) prog.fechas.memorizacionInicio = usarFecha('memorizacionInicio');
+    }
+    if (nuevoEstado === 'memorizado') {
+      const fechaMem = (fechaISO && fechaISO !== '__CLEAR__') ? fechaISO : (prog.fechas.memorizado || toISODate(new Date()));
+      const teniaRepasos = prog.repasos && Object.keys(prog.repasos).length > 0;
+      const fechaCambiada = fechaISO && fechaISO !== prog.fechas.memorizado;
+      // si ya tenía fecha y no se pasó nueva, mantenerla; si se pasó nueva, sobrescribir
+      if (fechaISO || !prog.fechas.memorizado) prog.fechas.memorizado = fechaMem;
+      // solo regenerar repasos si no existían o si cambió la fecha
+      if (!teniaRepasos || fechaCambiada || fechaISO) {
+        this.generarRepasos(temaId, prog.fechas.memorizado);
+      }
       prog.estado = 'repaso-pendiente';
+    }
+    if (nuevoEstado === 'completado') {
+      // forzar completado: si no hay memorizado, usar fecha proporcionada o hoy
+      if (!prog.fechas.memorizado) {
+        prog.fechas.memorizado = usarFecha('memorizado');
+        this.generarRepasos(temaId, prog.fechas.memorizado);
+      }
+      prog.estado = 'completado';
     }
     this.state.fichero.meta.actualizado = new Date().toISOString();
     this.state.dirty = true;
     this._guardarEnLocalStorage();
     this.notify();
+  }
+
+  /**
+   * Establece una fecha concreta para una fase (para edición directa con día/hora).
+   * @param {string} temaId
+   * @param {string} clave - 'empezado' | 'esquematizado' | 'memorizacionInicio' | 'memorizado'
+   * @param {string} isoString - valor datetime-local (YYYY-MM-DD o YYYY-MM-DDTHH:mm) o ISO
+   */
+  setFecha(temaId, clave, isoString) {
+    const prog = this.ensureTema(temaId);
+    if (!['empezado','esquematizado','memorizacionInicio','memorizado'].includes(clave)) return;
+    prog.fechas[clave] = isoString;
+    // si es memorizado, regenerar repasos con nueva fecha
+    if (clave === 'memorizado') {
+      this.generarRepasos(temaId, isoString);
+      // si estado era anterior a memorizado, promover a repaso-pendiente
+      if (['no-iniciado','empezado','esquematizado','memorizando'].includes(prog.estado)) {
+        prog.estado = 'repaso-pendiente';
+      }
+    } else {
+      // promover estado si hace falta: ejemplo, asignar esquematizado cuando está en empezado -> pasar a esquematizado
+      const orden = { 'empezado': 1, 'esquematizado': 2, 'memorizacionInicio': 3, 'memorizado': 4 };
+      const estadoOrden = { 'no-iniciado':0, 'empezado':1, 'esquematizado':2, 'memorizando':3, 'memorizado':3, 'repaso-pendiente':4, 'completado':5 };
+      const claveOrden = orden[clave];
+      const estadoActualOrden = estadoOrden[prog.estado] ?? 0;
+      // mapear clave a estado mínimo
+      const claveAEstado = { 'empezado':'empezado', 'esquematizado':'esquematizado', 'memorizacionInicio':'memorizando', 'memorizado':'repaso-pendiente' };
+      const estadoMin = claveAEstado[clave];
+      const minOrden = estadoOrden[estadoMin];
+      if (estadoActualOrden < minOrden) {
+        prog.estado = estadoMin;
+      }
+    }
+    this.state.fichero.meta.actualizado = new Date().toISOString();
+    this.state.dirty = true;
+    this._guardarEnLocalStorage();
+    this.notify();
+  }
+
+  /**
+   * Limpia/desasigna una fecha de fase y ajusta estado y repasos en cascada.
+   * @param {string} temaId
+   * @param {string} clave - 'empezado' | 'esquematizado' | 'memorizacionInicio' | 'memorizado'
+   */
+  clearFecha(temaId, clave) {
+    const prog = this.ensureTema(temaId);
+    if (!prog.fechas[clave]) return;
+    delete prog.fechas[clave];
+    if (clave === 'memorizado') {
+      // borrar repasos asociados
+      prog.repasos = {};
+    }
+    // recalcular estado al más avanzado con fecha restante
+    // jerarquía: memorizado > memorizacionInicio > esquematizado > empezado > no-iniciado
+    const tiene = (k) => !!prog.fechas[k];
+    // si aún tiene repasos hechos, no downgrade a completado? pero al borrar memorizado repasos se borran, así que no
+    if (tiene('memorizado')) {
+      prog.estado = prog.repasos && Object.keys(prog.repasos).length ? 'repaso-pendiente' : 'repaso-pendiente';
+    } else if (tiene('memorizacionInicio')) {
+      // si estaba en repaso-pendiente/completado, bajar a memorizando
+      if (['repaso-pendiente','completado','memorizado'].includes(prog.estado)) prog.estado = 'memorizando';
+    } else if (tiene('esquematizado')) {
+      if (['memorizando','repaso-pendiente','completado','memorizado'].includes(prog.estado)) prog.estado = 'esquematizado';
+    } else if (tiene('empezado')) {
+      if (['esquematizado','memorizando','repaso-pendiente','completado','memorizado'].includes(prog.estado)) prog.estado = 'empezado';
+    } else {
+      // sin fechas
+      if (['empezado','esquematizado','memorizando','memorizado','repaso-pendiente','completado'].includes(prog.estado)) prog.estado = 'no-iniciado';
+    }
+    // si no tiene ninguna fecha y repasos vacíos, asegurar no-iniciado
+    if (!tiene('empezado') && !tiene('esquematizado') && !tiene('memorizacionInicio') && !tiene('memorizado')) {
+      // si se borró todo, dejar no-iniciado (salvo abandonado)
+      if (!prog.abandonado) prog.estado = 'no-iniciado';
+      prog.repasos = {};
+    }
+    this.state.fichero.meta.actualizado = new Date().toISOString();
+    this.state.dirty = true;
+    this._guardarEnLocalStorage();
+    this.notify();
+  }
+
+  /**
+   * Desasigna por completo un estado (útil para botón Quitar en selector)
+   * Si estado es 'empezado' borra empezado, etc. Para 'no-iniciado' borra todo.
+   */
+  desasignarEstado(temaId, estadoKey) {
+    const map = {
+      'empezado': 'empezado',
+      'esquematizado': 'esquematizado',
+      'memorizando': 'memorizacionInicio',
+      'memorizado': 'memorizado',
+      'repaso-pendiente': 'memorizado',
+      'completado': 'memorizado'
+    };
+    if (estadoKey === 'no-iniciado') {
+      const prog = this.ensureTema(temaId);
+      prog.fechas = {};
+      prog.repasos = {};
+      prog.estado = 'no-iniciado';
+      prog.abandonado = false;
+      this.state.fichero.meta.actualizado = new Date().toISOString();
+      this.state.dirty = true;
+      this._guardarEnLocalStorage();
+      this.notify();
+      return;
+    }
+    const clave = map[estadoKey];
+    if (clave) this.clearFecha(temaId, clave);
+    else {
+      // fallback: set to no-iniciado sin borrar fechas? but we want desasignar
+      this.setTemaEstado(temaId, 'no-iniciado', '__CLEAR__');
+    }
   }
 
   toggleAbandono(temaId) {
