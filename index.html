@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpoTracker — Tracking para opositores</title>
+  <meta name="description" content="OpoTracker — 100% frontend, GitHub Pages. Tracking de temas, repasos espaciados y calendario para oposiciones." />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/styles/main.css" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📚</text></svg>">
+</head>
+<body>
+  <div id="app" class="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="header__left">
+        <div class="logo">
+          <span class="logo__icon">📚</span>
+          <span class="logo__text">OpoTracker</span>
+          <span class="logo__badge">v1.0</span>
+        </div>
+        <div class="header__plantilla" id="headerPlantilla">
+          <span class="muted">Sin plantilla</span>
+        </div>
+      </div>
+      <div class="header__center">
+        <div class="progress-global" id="progressGlobalWrap" title="Progreso global">
+          <div class="progress-global__label"><span id="progressGlobalText">0%</span> completado</div>
+          <div class="progress-bar progress-bar--global"><div class="progress-bar__fill" id="progressGlobalFill" style="width:0%"></div></div>
+        </div>
+      </div>
+      <div class="header__right">
+        <div class="file-actions">
+          <button class="btn btn--ghost" id="btnNuevo" title="Nuevo fichero vacío">Nuevo</button>
+          <button class="btn btn--ghost" id="btnAbrir" title="Abrir fichero JSON (también desde Drive)">Abrir</button>
+          <button class="btn btn--primary" id="btnGuardar" title="Guardar (descarga o sobrescribe si usaste File System Access)">Guardar</button>
+          <span id="dirtyIndicator" class="dirty hidden">● sin guardar</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Nav tabs -->
+    <nav class="tabs" role="tablist">
+      <button class="tab is-active" data-tab="libreta" role="tab" aria-selected="true">📓 Libreta</button>
+      <button class="tab" data-tab="calendario" role="tab">🗓️ Calendario</button>
+      <button class="tab" data-tab="notas" role="tab">📝 Notas</button>
+      <button class="tab" data-tab="ajustes" role="tab">⚙️ Ajustes</button>
+    </nav>
+
+    <!-- Main -->
+    <main class="main">
+      <!-- LIBRETA -->
+      <section id="view-libreta" class="view is-active">
+        <div class="libreta-layout">
+          <aside class="libreta-filtros">
+            <div class="filtros-card">
+              <h3 class="card-title">Filtros</h3>
+              <label class="field">
+                <span class="field__label">Buscar</span>
+                <input id="filtroBusqueda" type="search" placeholder="Título o nº..." class="input" />
+              </label>
+              <label class="field">
+                <span class="field__label">Temática</span>
+                <select id="filtroAgrupacion" class="select"></select>
+              </label>
+              <label class="field">
+                <span class="field__label">Libro</span>
+                <select id="filtroLibro" class="select"></select>
+              </label>
+              <label class="field">
+                <span class="field__label">Estado</span>
+                <select id="filtroEstado" class="select">
+                  <option value="todos">Todos</option>
+                  <option value="no-iniciado">No iniciado</option>
+                  <option value="empezado">Empezado</option>
+                  <option value="esquematizado">Esquematizado</option>
+                  <option value="memorizando">Memorizando</option>
+                  <option value="repaso-pendiente">Repaso pendiente</option>
+                  <option value="completado">Completado</option>
+                  <option value="abandonado">Abandonado</option>
+                </select>
+              </label>
+              <div class="filtros-stats" id="filtrosStats"></div>
+              <div class="plantilla-selector">
+                <h4 class="card-subtitle">Plantilla</h4>
+                <select id="selectorPlantilla" class="select"></select>
+                <button class="btn btn--small btn--ghost" id="btnCargarPlantilla">Cargar</button>
+                <label class="btn btn--small btn--ghost" style="cursor:pointer">Importar plantilla JSON <input id="inputPlantillaFile" type="file" accept=".json" hidden></label>
+              </div>
+            </div>
+          </aside>
+
+          <div class="libreta-content">
+            <!-- Indice portada -->
+            <div class="notebook" id="notebook">
+              <div class="notebook__page notebook__toc" id="notebookToc">
+                <!-- renderizado por JS -->
+              </div>
+              <div class="notebook__page notebook__detail hidden" id="notebookDetail">
+                <!-- ficha tema -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CALENDARIO -->
+      <section id="view-calendario" class="view">
+        <div class="calendar-layout">
+          <div class="calendar-main">
+            <div class="calendar-header">
+              <button class="btn btn--ghost" id="calPrev">‹</button>
+              <h2 id="calTitle" class="calendar-title"></h2>
+              <button class="btn btn--ghost" id="calNext">›</button>
+              <button class="btn btn--small" id="calHoy">Hoy</button>
+            </div>
+            <div class="calendar-grid" id="calendarGrid"></div>
+            <div class="calendar-legend">
+              <span class="legend-dot legend-dot--habil"></span> Hábil
+              <span class="legend-dot legend-dot--nohabil"></span> No hábil
+              <span class="legend-dot legend-dot--hoy"></span> Hoy
+              <span class="legend-dot legend-dot--repaso"></span> Repaso
+              <span class="legend-dot legend-dot--nota"></span> Nota
+            </div>
+          </div>
+          <aside class="calendar-side">
+            <div class="card">
+              <h3 class="card-title">Agenda — <span id="agendaDate"></span></h3>
+              <div id="agendaContent" class="agenda-content"></div>
+            </div>
+            <div class="card">
+              <h3 class="card-title">Próximos repasos</h3>
+              <div id="proximosRepasos" class="proximos-repasos"></div>
+            </div>
+            <div class="card">
+              <h3 class="card-title">Días trabajados</h3>
+              <div id="diasTrabajados" class="dias-trabajados"></div>
+              <button class="btn btn--small" id="btnMarcarHoyTrabajado">Marcar hoy como trabajado</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- NOTAS -->
+      <section id="view-notas" class="view">
+        <div class="notas-header">
+          <h2>Notas adhesivas</h2>
+          <button class="btn btn--primary" id="btnNuevaNota">+ Nueva nota</button>
+        </div>
+        <div class="notas-filtros">
+          <label>Filtrar por fecha <input type="date" id="filtroNotaFecha" class="input input--small"></label>
+          <button class="btn btn--small btn--ghost" id="btnLimpiarFiltroNota">Limpiar</button>
+        </div>
+        <div id="notasGrid" class="notas-grid"></div>
+      </section>
+
+      <!-- AJUSTES -->
+      <section id="view-ajustes" class="view">
+        <div class="ajustes-grid">
+          <div class="card">
+            <h3 class="card-title">Datos maestros — Temáticas</h3>
+            <div id="maestroAgrupaciones"></div>
+            <div class="maestro-add">
+              <input id="newAgrupNombre" placeholder="Nombre" class="input input--small" />
+              <input id="newAgrupColor" type="color" value="#FFB6D9" />
+              <button class="btn btn--small" id="btnAddAgrup">Añadir</button>
+            </div>
+          </div>
+          <div class="card">
+            <h3 class="card-title">Datos maestros — Libros</h3>
+            <div id="maestroLibros"></div>
+            <div class="maestro-add">
+              <input id="newLibroNombre" placeholder="Nombre" class="input input--small" />
+              <select id="newLibroAgrup" class="select select--small"></select>
+              <button class="btn btn--small" id="btnAddLibro">Añadir</button>
+            </div>
+            <p class="muted small">Los temas sin libro (asignación manual pendiente) aparecen como “Sin libro”.</p>
+          </div>
+          <div class="card">
+            <h3 class="card-title">Días no hábiles y festivos</h3>
+            <div id="maestroFestivos"></div>
+            <div class="maestro-add">
+              <input id="newFestivoFecha" type="date" class="input input--small" />
+              <input id="newFestivoMotivo" placeholder="Motivo" class="input input--small" />
+              <button class="btn btn--small" id="btnAddFestivo">Añadir festivo</button>
+            </div>
+            <div class="maestro-add" style="margin-top:8px">
+              <input id="newExcepcionFecha" type="date" class="input input--small" />
+              <input id="newExcepcionMotivo" placeholder="Médico, etc." class="input input--small" />
+              <button class="btn btn--small" id="btnAddExcepcion">Añadir excepción no hábil</button>
+            </div>
+          </div>
+          <div class="card">
+            <h3 class="card-title">Plantilla y datos</h3>
+            <p class="muted small" id="plantillaInfo"></p>
+            <div class="ajustes-actions">
+              <button class="btn btn--ghost" id="btnExportPlantilla">Exportar plantilla actual</button>
+              <button class="btn btn--ghost" id="btnExportFichero">Exportar fichero usuario</button>
+              <label class="btn btn--ghost">Importar fichero usuario <input id="inputFicheroImport" type="file" accept=".json" hidden></label>
+            </div>
+            <p class="muted small">💡 Flujo Drive (validado): usa <b>Abrir / Guardar</b> arriba. Si tu Drive está sincronizado o tu navegador permite elegir de Drive, ese fichero es tu fuente de verdad. Sin backend.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Dialog nueva nota -->
+    <dialog id="dialogNota" class="dialog">
+      <form method="dialog" id="formNota" class="dialog__form">
+        <h3>Nueva nota</h3>
+        <label class="field"><span class="field__label">Texto</span><textarea id="notaTexto" rows="3" class="textarea" required></textarea></label>
+        <label class="field"><span class="field__label">Color</span>
+          <div class="color-picker">
+            <button type="button" class="color-swatch" data-color="#FFF5A0" style="background:#FFF5A0" title="Amarilla pastel"></button>
+            <button type="button" class="color-swatch" data-color="#BFEAFF" style="background:#BFEAFF" title="Azul pastel"></button>
+            <button type="button" class="color-swatch" data-color="#FFC9DE" style="background:#FFC9DE" title="Rosa pastel"></button>
+            <button type="button" class="color-swatch" data-color="#C9F5AA" style="background:#C9F5AA" title="Verde pastel"></button>
+            <button type="button" class="color-swatch" data-color="#E8D5FF" style="background:#E8D5FF" title="Lavanda"></button>
+            <input type="color" id="notaColor" value="#FFF5A0" title="Custom" />
+          </div>
+        </label>
+        <label class="field"><span class="field__label">Vincular a</span>
+          <select id="notaVinculoTipo" class="select"><option value="dia">Día</option><option value="semana">Semana</option><option value="ninguno">Sin vínculo</option></select>
+          <input id="notaVinculoValor" type="date" class="input" />
+        </label>
+        <menu class="dialog__actions">
+          <button type="button" class="btn btn--ghost" id="btnCancelarNota">Cancelar</button>
+          <button type="submit" class="btn btn--primary">Guardar</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <!-- Toast -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script type="module" src="/src/app.js"></script>
+</body>
+</html>

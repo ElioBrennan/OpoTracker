@@ -1,0 +1,1027 @@
+import { store } from './storage/store.js';
+import { cargarPlantilla, validarPlantilla } from './templates/loader.js';
+import { toISODate, generarMes, esHabil, hoyISO } from './domain/calendar.js';
+import { progresoTema, progresoGlobal, etiquetaEstado } from './domain/progress.js';
+import { descargarJSON } from './storage/file.js';
+
+// BASE_URL para GitHub Pages
+const BASE = import.meta.env.BASE_URL || '/';
+
+// Manifest de plantillas disponibles (no se puede listar directorio en GH Pages estático)
+const PLANTILLAS_MANIFEST = [
+  { id: 'lengua-literatura-secundaria', nombre: 'Lengua y Literatura (72 temas)', url: `${BASE}templates/lengua-literatura.json` },
+  { id: 'ejemplo-minima', nombre: 'Ejemplo mínima (2 temas)', url: `${BASE}templates/_ejemplo-minima.json` },
+];
+
+// ---- helpers UI ----
+const $ = (s, root=document) => root.querySelector(s);
+const $$ = (s, root=document) => [...root.querySelectorAll(s)];
+function toast(msg, ms=2500) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  setTimeout(()=> el.classList.add('hidden'), ms);
+}
+function formatFecha(iso) {
+  if (!iso) return '—';
+  // si es ISO datetime, mostrar fecha y hora
+  if (iso.includes('T')) {
+    const d = new Date(iso);
+    return d.toLocaleString('es-ES', { dateStyle:'short', timeStyle:'short'});
+  }
+  const [y,m,d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+function agrupColor(agrupId) {
+  const plantilla = store.state.plantilla;
+  if (!plantilla) return '#E2E8F0';
+  const a = plantilla.maestros.agrupaciones.find(x=>x.id===agrupId);
+  return a?.color || '#E2E8F0';
+}
+function agrupNombre(agrupId) {
+  const plantilla = store.state.plantilla;
+  const a = plantilla?.maestros?.agrupaciones.find(x=>x.id===agrupId);
+  return a?.nombre || agrupId;
+}
+function libroNombre(libroId) {
+  if (!libroId) return 'Sin libro';
+  const plantilla = store.state.plantilla;
+  const l = plantilla?.maestros?.libros.find(x=>x.id===libroId);
+  return l?.nombre || libroId;
+}
+
+// ---- Header & estado global ----
+function renderHeader() {
+  const plantilla = store.state.plantilla;
+  const fichero = store.state.fichero;
+  $('#headerPlantilla').innerHTML = plantilla
+    ? `<span class="badge" style="background:${agrupColor(plantilla.maestros.agrupaciones[0]?.id)}">${plantilla.meta.nombre}</span> <span class="muted small">v${plantilla.meta.version}</span>`
+    : `<span class="muted">Sin plantilla</span>`;
+
+  const global = store.progresoGlobal();
+  $('#progressGlobalText').textContent = `${global}%`;
+  $('#progressGlobalFill').style.width = `${global}%`;
+
+  const dirty = store.state.dirty;
+  $('#dirtyIndicator').classList.toggle('hidden', !dirty);
+
+  // plantilla info en ajustes
+  if (plantilla && fichero) {
+    $('#plantillaInfo').innerHTML = `<b>${plantilla.meta.nombre}</b> — ${plantilla.temas.length} temas · Fichero: ${fichero.meta.plantillaId} v${fichero.meta.plantillaVersion} · Actualizado: ${formatFecha(fichero.meta.actualizado)}`;
+  }
+}
+
+// ---- Filtros ----
+function renderFiltros() {
+  const plantilla = store.state.plantilla;
+  if (!plantilla) return;
+  // agrupaciones
+  const selAgrup = $('#filtroAgrupacion');
+  const currentA = store.state.ui.filtroAgrupacion;
+  selAgrup.innerHTML = `<option value="todas">Todas las temáticas</option>` + plantilla.maestros.agrupaciones.map(a=> `<option value="${a.id}" ${a.id===currentA?'selected':''}>${a.nombre}</option>`).join('');
+  // libros
+  const selLibro = $('#filtroLibro');
+  const currentL = store.state.ui.filtroLibro;
+  selLibro.innerHTML = `<option value="todos">Todos los libros</option><option value="sin-libro" ${currentL==='sin-libro'?'selected':''}>Sin libro (por asignar)</option>` + plantilla.maestros.libros.map(l=> `<option value="${l.id}" ${l.id===currentL?'selected':''}>${l.nombre}</option>`).join('');
+  // busqueda
+  $('#filtroBusqueda').value = store.state.ui.busqueda || '';
+  // selector plantilla
+  const selPlant = $('#selectorPlantilla');
+  const currentPlant = plantilla.meta.id;
+  selPlant.innerHTML = PLANTILLAS_MANIFEST.map(p=> `<option value="${p.id}" ${p.id===currentPlant?'selected':''}>${p.nombre}</option>`).join('');
+}
+
+function renderToc() {
+  const plantilla = store.state.plantilla;
+  const fichero = store.state.fichero;
+  const tocEl = $('#notebookToc');
+  if (!plantilla || !fichero) {
+    tocEl.innerHTML = `
+      <div style="text-align:center; padding:40px 20px">
+        <h2 style="font-family:var(--font-hand)">Bienvenido a OpoTracker</h2>
+        <p class="muted">Carga una plantilla para empezar. Tus datos se guardan en un fichero JSON que tú controlas (local o en tu Drive, como en draw.io).</p>
+        <div style="display:flex; gap:8px; justify-content:center; margin-top:16px; flex-wrap:wrap">
+          <button class="btn btn--primary" id="btnCargarDefault">Cargar Lengua y Literatura (72 temas)</button>
+          <button class="btn" id="btnImportFicheroToc">Abrir fichero existente</button>
+        </div>
+        <p class="muted small" style="margin-top:16px">Templates viven en <code>templates/</code>. Puedes crear tu oposición como JSON siguiendo <code>_schema.json</code>.</p>
+      </div>`;
+    $('#btnCargarDefault')?.addEventListener('click', async ()=> {
+      const manifest = PLANTILLAS_MANIFEST.find(p=>p.id==='lengua-literatura-secundaria');
+      await cargarPlantillaPorUrl(manifest.url);
+    });
+    $('#btnImportFicheroToc')?.addEventListener('click', ()=> store.abrirFicheroConPicker());
+    $('#filtrosStats').textContent = '';
+    return;
+  }
+
+  const filtrados = store.temasFiltrados();
+  const total = plantilla.temas.length;
+  $('#filtrosStats').textContent = `${filtrados.length} de ${total} temas · ${store.progresoGlobal()}% global`;
+
+  // Agrupar por agrupación para visual de libreta
+  const agrupOrder = plantilla.maestros.agrupaciones.map(a=>a.id);
+  // ordenar filtrados por numero
+  filtrados.sort((a,b)=> a.numero - b.numero);
+
+  let html = `
+    <div style="display:flex; justify-content:space-between; align-items:center">
+      <div>
+        <h2>Índice — ${plantilla.meta.nombre}</h2>
+        <div class="muted small">${filtrados.length} temas · Haz click para abrir la ficha</div>
+      </div>
+      <button class="btn btn--small btn--ghost" id="btnVolverIndice" style="display:none">← Índice</button>
+    </div>
+    <ul class="toc-list">`;
+
+  for (const tema of filtrados) {
+    const prog = fichero.temas[tema.id];
+    const pct = progresoTema(tema, prog);
+    const estado = prog?.abandonado ? 'abandonado' : (prog?.repasos?.['r1m']?.hecho ? 'completado' : (prog?.estado || 'no-iniciado'));
+    const isAbandoned = estado === 'abandonado';
+    const isCompleted = estado === 'completado';
+    const color = agrupColor(tema.agrupacionId);
+    const estadoLabel = etiquetaEstado(estado);
+    html += `
+      <li class="toc-item ${isAbandoned?'is-abandoned':''} ${isCompleted?'is-completed':''}" data-tema="${tema.id}">
+        <span class="toc-num">${String(tema.numero).padStart(2,'0')}.</span>
+        <span class="toc-title ${isCompleted?'toc-title--hl':''} ${isAbandoned?'toc-title--tachado':''}">${tema.titulo}</span>
+        <span class="toc-meta">
+          <span class="badge badge--agrup" style="background:${color}">${agrupNombre(tema.agrupacionId)}</span>
+          <span class="badge">${libroNombre(tema.libroId)}</span>
+          <span class="badge" title="${estadoLabel}">${estadoLabel}</span>
+          <span class="progress-bar progress-bar--mini"><span class="progress-bar__fill progress-bar__fill--mini" style="width:${pct}%"></span></span>
+          <span class="muted small">${pct}%</span>
+        </span>
+      </li>`;
+  }
+  html += `</ul>`;
+  if (filtrados.length===0) html += `<p class="muted" style="text-align:center; margin-top:24px">Sin resultados con esos filtros.</p>`;
+
+  // Si hay tema seleccionado, mostrar botón volver y ocultar lista? En libreta, portada es índice, detail es página aparte.
+  // Ahora mismo renderizamos índice siempre; detail se muestra aparte vía hash.
+  tocEl.innerHTML = html;
+
+  // bind clicks
+  $$('.toc-item', tocEl).forEach(el=>{
+    el.addEventListener('click', ()=> {
+      const id = el.dataset.tema;
+      location.hash = `#/tema/${id}`;
+    });
+  });
+}
+
+function renderDetail() {
+  const detailEl = $('#notebookDetail');
+  const tocEl = $('#notebookToc');
+  const temaId = store.state.ui.temaSeleccionado;
+  if (!temaId) {
+    detailEl.classList.add('hidden');
+    tocEl.classList.remove('hidden');
+    return;
+  }
+  const plantilla = store.state.plantilla;
+  const tema = plantilla.temas.find(t=>t.id===temaId);
+  if (!tema) {
+    detailEl.classList.add('hidden');
+    tocEl.classList.remove('hidden');
+    return;
+  }
+  tocEl.classList.add('hidden');
+  detailEl.classList.remove('hidden');
+
+  const fichero = store.state.fichero;
+  const prog = fichero.temas[temaId] || { estado:'no-iniciado', abandonado:false, fechas:{}, subtemas:{}, indice:'', repasos:{} };
+  const pct = progresoTema(tema, prog);
+  const estado = prog.abandonado ? 'abandonado' : (prog?.repasos?.['r1m']?.hecho ? 'completado' : (prog.estado||'no-iniciado'));
+
+  // subtemas: merge plantilla subtemas (vacío) + usuario
+  // Usuario puede añadir subtemas custom; guardamos solo en fichero: array de {id, titulo} + checks?
+  // En fichero actual guardamos subtemas como objeto {id: bool}, pero si usuario crea nuevos, necesitamos lista.
+  // Adaptamos: si fichero tiene subtemas como objeto, lo tratamos; si hay lista extra, la mostramos.
+  const subtemasCatalogo = tema.subtemas || [];
+  // También hay subtemas creados por usuario almacenados en prog.subtemasLista?
+  const customList = prog.subtemasLista || [];
+  const allSubtemas = [...subtemasCatalogo, ...customList];
+
+  // Si no hay subtemas pero usuario tiene checks antiguos, mostrarlos
+  const checks = prog.subtemas || {};
+
+  html: {
+  }
+  let html = `
+    <div class="detail-header">
+      <div>
+        <div class="detail-subtitle">${agrupNombre(tema.agrupacionId)} · ${libroNombre(tema.libroId)} · Nº ${tema.numero}</div>
+        <h2 class="detail-title ${estado==='completado'?'toc-title--hl':''} ${estado==='abandonado'?'toc-title--tachado':''}">${tema.titulo}</h2>
+        <div class="progress-detail">
+          <div class="progress-detail__row"><span>Progreso del tema</span><span>${pct}%</span></div>
+          <div class="progress-bar"><div class="progress-bar__fill" style="width:${pct}%"></div></div>
+        </div>
+      </div>
+      <div class="detail-actions">
+        <select class="select estado-select" id="selectEstado">
+          <option value="no-iniciado" ${prog.estado==='no-iniciado'?'selected':''}>No iniciado</option>
+          <option value="empezado" ${prog.estado==='empezado'?'selected':''}>Empezado (leer y subrayar)</option>
+          <option value="esquematizado" ${prog.estado==='esquematizado'?'selected':''}>Esquematizado</option>
+          <option value="memorizando" ${prog.estado==='memorizando'?'selected':''}>Memorizando</option>
+          <option value="memorizado" ${['memorizado','repaso-pendiente','completado'].includes(prog.estado)?'selected':''}>Memorizado</option>
+          <option value="completado" ${prog.estado==='completado'?'selected':''}>Completado (forzar)</option>
+        </select>
+        <button class="btn btn--small ${prog.abandonado?'btn--primary':''}" id="btnToggleAbandono">${prog.abandonado?'Recuperar':'Abandonar'}</button>
+        <button class="btn btn--small" id="btnCerrarDetalle">Cerrar</button>
+      </div>
+    </div>
+  `;
+
+  // timeline fechas
+  const fechas = prog.fechas || {};
+  html += `<div class="timeline">`;
+  html += fechas.empezado ? `<span class="timeline__item">📖 Empezado: ${formatFecha(fechas.empezado)}</span>` : `<span class="timeline__item" style="opacity:.6">📖 Empezado: —</span>`;
+  html += fechas.esquematizado ? `<span class="timeline__item">🗂️ Esquematizado: ${formatFecha(fechas.esquematizado)}</span>` : `<span class="timeline__item" style="opacity:.6">🗂️ Esquematizado: —</span>`;
+  html += fechas.memorizacionInicio ? `<span class="timeline__item">🧠 Memorizando desde: ${formatFecha(fechas.memorizacionInicio)}</span>` : ``;
+  html += fechas.memorizado ? `<span class="timeline__item">✅ Memorizado: ${formatFecha(fechas.memorizado)}</span>` : ``;
+  html += `</div>`;
+  if (estado==='abandonado') html += `<p class="muted small" style="background:#FFF1F2; padding:8px; border-radius:8px; border:1px solid #FFE4E6">Tema abandonado — no cuenta para el porcentaje global.</p>`;
+
+  // Subtemas
+  html += `
+    <div class="subtemas">
+      <h3 style="font-family:var(--font-hand); margin:0 0 8px">Subapartados — memorización por partes</h3>
+      <p class="muted small">Indica qué subapartado está memorizado. El progreso del tema depende de esto antes de los repasos.</p>
+      <ul class="subtemas__list" id="subtemasList">
+  `;
+  if (allSubtemas.length===0) html += `<li class="muted small">Sin subapartados. Añade los epígrafes de tu índice.</li>`;
+  for (const s of allSubtemas) {
+    const checked = !!checks[s.id];
+    html += `<li class="subtemas__item"><input type="checkbox" data-sub="${s.id}" ${checked?'checked':''}> <span class="${checked?'toc-title--hl':''}">${s.titulo}</span> <button class="btn btn--small btn--ghost" data-remove-sub="${s.id}" style="margin-left:auto">✕</button></li>`;
+  }
+  html += `</ul>
+      <div style="display:flex; gap:8px; margin-top:8px">
+        <input id="newSubInput" placeholder="Nuevo subapartado..." class="input" style="flex:1">
+        <button class="btn btn--small" id="btnAddSub">Añadir</button>
+      </div>
+    </div>
+  `;
+
+  // Índice editable
+  html += `
+    <div class="indice-area">
+      <h3 style="font-family:var(--font-hand)">Índice del tema</h3>
+      <p class="muted small">Índice personal editable (Markdown/texto). Se guarda en tu fichero, no en la plantilla.</p>
+      <textarea id="indiceTextarea" rows="6" class="textarea" placeholder="- Intro&#10;- Desarrollo&#10;- Conclusión">${(prog.indice||'').replace(/</g,'&lt;')}</textarea>
+      <div style="margin-top:8px; display:flex; gap:8px">
+        <button class="btn btn--small btn--primary" id="btnGuardarIndice">Guardar índice</button>
+        <span class="muted small">Auto-guardado al cambiar de tema</span>
+      </div>
+    </div>
+  `;
+
+  // Repasos
+  const repasosCfg = plantilla.metodoTrabajo.repasos;
+  html += `<div class="repasos"><h3 style="font-family:var(--font-hand)">Repasos espaciados</h3><p class="muted small">Se generan al marcar “Memorizado”. R10m no se mueve si cae en festivo; resto sí (siguiente hábil).</p>`;
+  if (!prog.repasos || Object.keys(prog.repasos).length===0) {
+    html += `<p class="muted small">Sin repasos. Marca el tema como “Memorizado” para generarlos.</p>`;
+    if (['empezado','esquematizado','memorizando','no-iniciado'].includes(prog.estado)) {
+      html += `<button class="btn btn--small" id="btnForzarRepasos">Generar repasos ahora (usar hoy como fecha memorizado)</button>`;
+    }
+  } else {
+    for (const rc of repasosCfg) {
+      const r = prog.repasos[rc.id];
+      if (!r) continue;
+      const hecho = !!r.hecho;
+      const previsto = r.previsto || r.previstoHabil;
+      const es10m = rc.id==='r10m';
+      html += `
+        <div class="repaso-row ${hecho?'is-hecho':''}">
+          <div class="repaso-row__left">
+            <input type="checkbox" ${hecho?'checked':''} data-repaso="${rc.id}">
+            <div>
+              <div><b>${rc.etiqueta}</b> ${es10m?'<span class="muted small">(no desplaza)</span>':''}</div>
+              <div class="muted small">Previsto: ${formatFecha(previsto)} ${r.previstoOriginal && r.previstoOriginal!==r.previsto?`· original ${formatFecha(r.previstoOriginal)}`:''} ${hecho?`· hecho ${formatFecha(r.hecho)}`:''}</div>
+            </div>
+          </div>
+          <span class="badge">${hecho?'✓ Hecho':'Pendiente'}</span>
+        </div>`;
+    }
+  }
+  html += `</div>`;
+
+  html += `<div style="margin-top:16px"><button class="btn btn--small btn--ghost" id="btnVolverIndice2">← Volver al índice</button></div>`;
+
+  detailEl.innerHTML = html;
+
+  // binds
+  $('#selectEstado').addEventListener('change', (e)=>{
+    store.setTemaEstado(temaId, e.target.value);
+  });
+  $('#btnToggleAbandono').addEventListener('click', ()=> store.toggleAbandono(temaId));
+  $('#btnCerrarDetalle').addEventListener('click', ()=> { location.hash=''; store.setUI({ temaSeleccionado: null }); });
+  $('#btnVolverIndice2').addEventListener('click', ()=> { location.hash=''; store.setUI({ temaSeleccionado: null }); });
+
+  // subtemas
+  detailEl.querySelectorAll('input[data-sub]').forEach(cb=>{
+    cb.addEventListener('change', ()=>{
+      const newChecks = { ...checks };
+      newChecks[cb.dataset.sub] = cb.checked;
+      store.setSubtemas(temaId, newChecks);
+    });
+  });
+  detailEl.querySelectorAll('button[data-remove-sub]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const id = btn.dataset.removeSub;
+      const newChecks = { ...checks };
+      delete newChecks[id];
+      // remover de lista custom si existe
+      const progCurrent = store.state.fichero.temas[temaId];
+      if (progCurrent.subtemasLista) {
+        progCurrent.subtemasLista = progCurrent.subtemasLista.filter(s=>s.id!==id);
+      }
+      // si era del catálogo, no se borra del catálogo, solo check
+      store.setSubtemas(temaId, newChecks);
+      // forzar refresco lista custom
+      if (progCurrent.subtemasLista) {
+        store.state.fichero.temas[temaId].subtemasLista = progCurrent.subtemasLista;
+        store._guardarEnLocalStorage();
+        store.notify();
+      }
+    });
+  });
+  $('#btnAddSub').addEventListener('click', ()=>{
+    const input = $('#newSubInput');
+    const titulo = input.value.trim();
+    if (!titulo) return;
+    const progCurrent = store.ensureTema(temaId);
+    if (!progCurrent.subtemasLista) progCurrent.subtemasLista = [];
+    const newId = `custom-${Date.now()}`;
+    progCurrent.subtemasLista.push({ id: newId, titulo });
+    progCurrent.subtemas[newId] = false;
+    input.value='';
+    store.state.fichero.meta.actualizado = new Date().toISOString();
+    store._guardarEnLocalStorage();
+    store.notify();
+  });
+  $('#newSubInput').addEventListener('keydown', (e)=>{
+    if (e.key==='Enter') $('#btnAddSub').click();
+  });
+
+  $('#btnGuardarIndice').addEventListener('click', ()=>{
+    const val = $('#indiceTextarea').value;
+    store.setIndice(temaId, val);
+    toast('Índice guardado');
+  });
+  // auto-save índice on leave handled by store subscription? we save on input blur
+  let indiceTimeout;
+  $('#indiceTextarea').addEventListener('input', ()=>{
+    clearTimeout(indiceTimeout);
+    indiceTimeout = setTimeout(()=>{
+      store.setIndice(temaId, $('#indiceTextarea').value);
+    }, 800);
+  });
+
+  detailEl.querySelectorAll('input[data-repaso]').forEach(cb=>{
+    cb.addEventListener('change', ()=> store.toggleRepaso(temaId, cb.dataset.repaso));
+  });
+  $('#btnForzarRepasos')?.addEventListener('click', ()=>{
+    store.generarRepasos(temaId, new Date().toISOString());
+    store.setTemaEstado(temaId, 'repaso-pendiente');
+    toast('Repasos generados');
+  });
+}
+
+// ---- Calendario ----
+function renderCalendario() {
+  const plantilla = store.state.plantilla;
+  const fichero = store.state.fichero;
+  if (!plantilla || !fichero) {
+    $('#calTitle').textContent = '—';
+    $('#calendarGrid').innerHTML = `<p class="muted">Carga una plantilla y un fichero para ver el calendario.</p>`;
+    return;
+  }
+  const { year, month } = store.state.ui.calendario;
+  const festivosSet = new Set([
+    ...(fichero.calendario.diasNoHabiles || []),
+    ...(fichero.calendario.excepciones || []).filter(e=> !e.habil).map(e=> e.fecha)
+  ]);
+  const recurrent = plantilla.maestros.diasNoHabilesRecurrentes || { sabado:true, domingo:true };
+  const mes = generarMes(year, month, { festivosSet, recurrent });
+
+  const monthName = mes.primerDia.toLocaleDateString('es-ES', { month:'long', year:'numeric' });
+  $('#calTitle').textContent = monthName;
+
+  // grid header
+  const dowNames = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+  let gridHtml = dowNames.map(d=> `<div class="cal-head">${d}</div>`).join('');
+  // offset vacíos
+  for(let i=0;i<mes.offset;i++) gridHtml += `<div class="cal-day" style="visibility:hidden"></div>`;
+
+  // para cada día, buscar repasos y notas
+  // construir mapa repasos por fecha (solo fecha, sin hora)
+  const repasosPorDia = new Map();
+  for (const tema of plantilla.temas) {
+    const prog = fichero.temas[tema.id];
+    if (!prog?.repasos) continue;
+    for (const [rid, r] of Object.entries(prog.repasos)) {
+      if (r.hecho) continue; // solo pendientes?
+      // mostrar todos pero destacar pendientes
+      const iso = (r.previsto || r.previstoHabil || '').slice(0,10);
+      if (!iso) continue;
+      if (!repasosPorDia.has(iso)) repasosPorDia.set(iso, []);
+      repasosPorDia.get(iso).push({ tema, rid });
+    }
+  }
+  const notasPorDia = new Map();
+  const notasPorSemana = [];
+  for (const n of fichero.notas || []) {
+    if (n.vinculo?.tipo==='dia' && n.vinculo.valor) {
+      const iso = n.vinculo.valor.slice(0,10);
+      if (!notasPorDia.has(iso)) notasPorDia.set(iso, []);
+      notasPorDia.get(iso).push(n);
+    } else if (n.vinculo?.tipo==='semana') {
+      notasPorSemana.push(n);
+    }
+  }
+
+  const hoy = hoyISO();
+  for (const dia of mes.dias) {
+    const isHoy = dia.iso===hoy;
+    const repasos = repasosPorDia.get(dia.iso) || [];
+    const notas = notasPorDia.get(dia.iso) || [];
+    const habilClass = dia.habil ? '' : 'is-nohabil';
+    const hoyClass = isHoy ? 'is-hoy' : '';
+    gridHtml += `
+      <div class="cal-day ${habilClass} ${hoyClass}" data-iso="${dia.iso}">
+        <div class="cal-day__num">${dia.dia}</div>
+        <div class="cal-day__badges">
+          ${!dia.habil ? `<span class="badge badge--mini" style="background:#E2E8F0">No hábil</span>` : ''}
+          ${repasos.slice(0,3).map(r=> `<span class="badge badge--mini" style="background:#BBF7D5">${r.tema.numero}. ${r.rid}</span>`).join('')}
+          ${repasos.length>3 ? `<span class="muted small">+${repasos.length-3} más</span>` : ''}
+          ${notas.slice(0,2).map(n=> `<span class="badge badge--mini" style="background:${n.color}; border-color:${n.color}">${n.texto.slice(0,14)}</span>`).join('')}
+        </div>
+      </div>`;
+  }
+  $('#calendarGrid').innerHTML = gridHtml;
+
+  // clicks días -> agenda
+  $$('.cal-day', $('#calendarGrid')).forEach(el=>{
+    el.addEventListener('click', ()=>{
+      const iso = el.dataset.iso;
+      if (!iso) return;
+      renderAgenda(iso);
+    });
+  });
+
+  // agenda hoy por defecto
+  renderAgenda(hoy);
+  renderProximosRepasos();
+  renderDiasTrabajados();
+}
+
+function renderAgenda(iso) {
+  const plantilla = store.state.plantilla;
+  const fichero = store.state.fichero;
+  if (!plantilla || !fichero) return;
+  $('#agendaDate').textContent = formatFecha(iso);
+  let html = '';
+
+  // repasos ese día
+  const repasosHoy = [];
+  for (const tema of plantilla.temas) {
+    const prog = fichero.temas[tema.id];
+    if (!prog?.repasos) continue;
+    for (const [rid, r] of Object.entries(prog.repasos)) {
+      const previsto = (r.previsto || r.previstoHabil || '').slice(0,10);
+      if (previsto===iso) repasosHoy.push({ tema, rid, r, prog });
+    }
+  }
+  if (repasosHoy.length) {
+    html += `<div class="muted small" style="margin-bottom:6px">Repasos previstos (${repasosHoy.length})</div>`;
+    for (const {tema, rid, r} of repasosHoy) {
+      html += `<div class="repaso-row ${r.hecho?'is-hecho':''}"><div><b>T${tema.numero}</b> ${tema.titulo.slice(0,48)} — ${rid} ${r.hecho?'✓':''}</div><button class="btn btn--small" data-toggle-repaso="${tema.id}:${rid}">${r.hecho?'Deshacer':'Hecho'}</button></div>`;
+    }
+  } else {
+    html += `<p class="muted small">Sin repasos este día.</p>`;
+  }
+
+  // notas
+  const notas = (fichero.notas||[]).filter(n=> n.vinculo?.valor?.slice(0,10)===iso || n.vinculo?.tipo==='semana');
+  if (notas.length) {
+    html += `<div class="muted small" style="margin:10px 0 6px">Notas vinculadas</div>`;
+    for (const n of notas) html += `<div class="note-sticky" style="background:${n.color}; min-height:auto; padding:10px; margin-bottom:6px"><div class="note-sticky__text" style="font-size:13px">${n.texto}</div></div>`;
+  }
+
+  // festivo info
+  const festivosSet = new Set(fichero.calendario.diasNoHabiles || []);
+  if (festivosSet.has(iso)) html += `<p class="muted small" style="margin-top:8px">📅 Día marcado como no hábil (festivo).</p>`;
+  const exc = (fichero.calendario.excepciones||[]).find(e=> e.fecha===iso);
+  if (exc) html += `<p class="muted small">🩺 Excepción: ${exc.motivo} — ${exc.habil?'Hábil':'No hábil'}</p>`;
+
+  // es habil?
+  const fecha = new Date(iso);
+  const habil = esHabil(fecha, {
+    festivosSet,
+    recurrent: plantilla.maestros.diasNoHabilesRecurrentes
+  });
+  html += `<p class="muted small" style="margin-top:8px">Estado: ${habil?'Hábil ✅':'No hábil 🚫'}</p>`;
+
+  $('#agendaContent').innerHTML = html;
+  // bind toggle repasos
+  $$('[data-toggle-repaso]', $('#agendaContent')).forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const [temaId, rid] = btn.dataset.toggleRepaso.split(':');
+      store.toggleRepaso(temaId, rid);
+      renderCalendario();
+    });
+  });
+}
+
+function renderProximosRepasos() {
+  const plantilla = store.state.plantilla;
+  const fichero = store.state.fichero;
+  if (!plantilla || !fichero) { $('#proximosRepasos').innerHTML=''; return; }
+  const todos = [];
+  for (const tema of plantilla.temas) {
+    const prog = fichero.temas[tema.id];
+    if (!prog?.repasos) continue;
+    for (const [rid, r] of Object.entries(prog.repasos)) {
+      if (r.hecho) continue;
+      const fecha = r.previsto || r.previstoHabil;
+      if (!fecha) continue;
+      todos.push({ tema, rid, fecha: fecha.slice(0,10), raw: r });
+    }
+  }
+  todos.sort((a,b)=> a.fecha.localeCompare(b.fecha));
+  const proximos = todos.slice(0,8);
+  if (!proximos.length) { $('#proximosRepasos').innerHTML='<p class="muted small">Sin repasos pendientes. ¡Vas al día!</p>'; return; }
+  $('#proximosRepasos').innerHTML = proximos.map(p=> `
+    <div class="repaso-row"><div><b>${formatFecha(p.fecha)}</b> — T${p.tema.numero} ${p.rid}<br><span class="muted small">${p.tema.titulo.slice(0,52)}</span></div><button class="btn btn--small" data-prox="${p.tema.id}:${p.rid}">✓</button></div>
+  `).join('');
+  $$('[data-prox]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const [tid, rid] = btn.dataset.prox.split(':');
+      store.toggleRepaso(tid, rid);
+    });
+  });
+}
+
+function renderDiasTrabajados() {
+  // Simple: contar días con algún repaso hecho o tema avanzado
+  // Para tracking real, guardamos en fichero.calendario.diasTrabajados (Set)
+  const fichero = store.state.fichero;
+  const dias = fichero?.calendario?.diasTrabajados || [];
+  const count = dias.length;
+  $('#diasTrabajados').innerHTML = `<div class="muted small">${count} días marcados como trabajados</div><div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:6px">${dias.slice(-14).map(d=> `<span class="badge">${formatFecha(d)}</span>`).join('')}</div>`;
+}
+
+// ---- Notas ----
+function renderNotas() {
+  const fichero = store.state.fichero;
+  if (!fichero) { $('#notasGrid').innerHTML='<p class="muted">Sin fichero</p>'; return; }
+  const filtroFecha = $('#filtroNotaFecha').value;
+  let notas = [...(fichero.notas||[])];
+  if (filtroFecha) notas = notas.filter(n=> n.vinculo?.valor?.slice(0,10)===filtroFecha);
+
+  if (!notas.length) {
+    $('#notasGrid').innerHTML = `<p class="muted" style="grid-column:1/-1; text-align:center; padding:40px">Sin notas. Crea una con “+ Nueva nota”. Puedes vincularla a un día o semana y elegir color pastel o custom.</p>`;
+    return;
+  }
+  $('#notasGrid').innerHTML = notas.map(n=> `
+    <div class="note-sticky" style="background:${n.color}">
+      <div class="note-sticky__text">${n.texto.replace(/</g,'&lt;')}</div>
+      <div class="note-sticky__meta">
+        ${n.vinculo?.tipo!=='ninguno' ? `📅 ${n.vinculo?.tipo}: ${formatFecha(n.vinculo?.valor)}` : 'Sin vínculo'}
+      </div>
+      <div class="note-sticky__actions">
+        <button class="btn btn--small" data-edit-nota="${n.id}">Editar</button>
+        <button class="btn btn--small btn--ghost" data-del-nota="${n.id}">Borrar</button>
+      </div>
+    </div>
+  `).join('');
+
+  $$('[data-del-nota]').forEach(btn=>{
+    btn.addEventListener('click', ()=> {
+      if (confirm('¿Borrar nota?')) store.removeNota(btn.dataset.delNota);
+    });
+  });
+  $$('[data-edit-nota]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const nota = fichero.notas.find(x=>x.id===btn.dataset.editNota);
+      if (!nota) return;
+      openNotaDialog(nota);
+    });
+  });
+}
+
+let editingNotaId = null;
+function openNotaDialog(nota=null) {
+  const dialog = $('#dialogNota');
+  editingNotaId = nota?.id || null;
+  $('#notaTexto').value = nota?.texto || '';
+  $('#notaColor').value = nota?.color || '#FFF5A0';
+  $$('.color-swatch').forEach(s=> s.classList.toggle('is-selected', s.dataset.color=== (nota?.color || '#FFF5A0')));
+  $('#notaVinculoTipo').value = nota?.vinculo?.tipo || 'dia';
+  $('#notaVinculoValor').value = nota?.vinculo?.valor ? nota.vinculo.valor.slice(0,10) : '';
+  // show/hide date when tipo ninguno
+  $('#notaVinculoValor').style.display = $('#notaVinculoTipo').value==='ninguno' ? 'none' : 'block';
+  dialog.showModal();
+}
+function closeNotaDialog() { $('#dialogNota').close(); editingNotaId=null; }
+
+// ---- Ajustes Maestros ----
+function renderMaestros() {
+  const plantilla = store.state.plantilla;
+  const fichero = store.state.fichero;
+  if (!plantilla) return;
+
+  // Agrupaciones
+  $('#maestroAgrupaciones').innerHTML = plantilla.maestros.agrupaciones.map(a=> `
+    <div class="maestro-row">
+      <div style="display:flex; gap:8px; align-items:center">
+        <input type="color" value="${a.color}" data-agrup-color="${a.id}" />
+        <input class="input input--small" style="width:160px" value="${a.nombre}" data-agrup-nombre="${a.id}" />
+        <span class="muted small">${a.id}</span>
+      </div>
+      <button class="btn btn--small btn--ghost" data-del-agrup="${a.id}">✕</button>
+    </div>
+  `).join('');
+  // bind
+  $$('[data-agrup-color]').forEach(inp=>{
+    inp.addEventListener('change', ()=>{
+      const agrup = plantilla.maestros.agrupaciones.find(x=>x.id===inp.dataset.agrupColor);
+      if (agrup) { agrup.color = inp.value; store._guardarEnLocalStorage(); store.notify(); }
+    });
+  });
+  $$('[data-agrup-nombre]').forEach(inp=>{
+    inp.addEventListener('change', ()=>{
+      const agrup = plantilla.maestros.agrupaciones.find(x=>x.id===inp.dataset.agrupNombre);
+      if (agrup) { agrup.nombre = inp.value; store._guardarEnLocalStorage(); store.notify(); }
+    });
+  });
+  $$('[data-del-agrup]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      if (!confirm(`¿Borrar agrupación ${btn.dataset.delAgrup}? Los temas quedarán sin agrupación.`)) return;
+      plantilla.maestros.agrupaciones = plantilla.maestros.agrupaciones.filter(a=>a.id!==btn.dataset.delAgrup);
+      store._guardarEnLocalStorage(); store.notify();
+    });
+  });
+
+  // Libros
+  $('#maestroLibros').innerHTML = plantilla.maestros.libros.map(l=> `
+    <div class="maestro-row">
+      <div style="display:flex; gap:8px; align-items:center">
+        <input class="input input--small" style="width:140px" value="${l.nombre}" data-libro-nombre="${l.id}" />
+        <select class="select select--small" data-libro-agrup="${l.id}">
+          <option value="">(sin agrupación)</option>
+          ${plantilla.maestros.agrupaciones.map(a=> `<option value="${a.id}" ${a.id===l.agrupacionId?'selected':''}>${a.nombre}</option>`).join('')}
+        </select>
+        <span class="muted small">${l.id}</span>
+      </div>
+      <button class="btn btn--small btn--ghost" data-del-libro="${l.id}">✕</button>
+    </div>
+  `).join('');
+  // libro agrup selector for new libro
+  $('#newLibroAgrup').innerHTML = `<option value="">(sin agrupación)</option>` + plantilla.maestros.agrupaciones.map(a=> `<option value="${a.id}">${a.nombre}</option>`).join('');
+  $$('[data-libro-nombre]').forEach(inp=>{
+    inp.addEventListener('change', ()=>{
+      const libro = plantilla.maestros.libros.find(x=>x.id===inp.dataset.libroNombre);
+      if (libro) { libro.nombre = inp.value; store._guardarEnLocalStorage(); store.notify(); }
+    });
+  });
+  $$('[data-libro-agrup]').forEach(sel=>{
+    sel.addEventListener('change', ()=>{
+      const libro = plantilla.maestros.libros.find(x=>x.id===sel.dataset.libroAgrup);
+      if (libro) { libro.agrupacionId = sel.value || null; store._guardarEnLocalStorage(); store.notify(); }
+    });
+  });
+  $$('[data-del-libro]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      if (!confirm(`¿Borrar libro ${btn.dataset.delLibro}?`)) return;
+      plantilla.maestros.libros = plantilla.maestros.libros.filter(l=>l.id!==btn.dataset.delLibro);
+      // poner temas de ese libro a null
+      for (const t of plantilla.temas) if (t.libroId===btn.dataset.delLibro) t.libroId = null;
+      store._guardarEnLocalStorage(); store.notify();
+    });
+  });
+
+  // Festivos
+  const diasNoHabiles = fichero?.calendario?.diasNoHabiles || [];
+  const excepciones = fichero?.calendario?.excepciones || [];
+  $('#maestroFestivos').innerHTML = `
+    <div class="muted small" style="margin-bottom:6px">Festivos (días no hábiles fijos): ${diasNoHabiles.length}</div>
+    <div style="display:flex; flex-wrap:wrap; gap:6px">
+      ${diasNoHabiles.map(d=> `<span class="badge">${formatFecha(d)} <button data-del-festivo="${d}" style="border:none; background:none; cursor:pointer">✕</button></span>`).join('') || '<span class="muted small">Ninguno</span>'}
+    </div>
+    <div class="muted small" style="margin:10px 0 6px">Excepciones (ej. médico): ${excepciones.length}</div>
+    <div style="display:flex; flex-wrap:wrap; gap:6px">
+      ${excepciones.map(e=> `<span class="badge">${formatFecha(e.fecha)} — ${e.motivo} <button data-del-exc="${e.fecha}" style="border:none; background:none; cursor:pointer">✕</button></span>`).join('') || '<span class="muted small">Ninguna</span>'}
+    </div>
+  `;
+  $$('[data-del-festivo]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const lista = fichero.calendario.diasNoHabiles.filter(d=> d!==btn.dataset.delFestivo);
+      store.setDiasNoHabiles(lista);
+    });
+  });
+  $$('[data-del-exc]').forEach(btn=>{
+    btn.addEventListener('click', ()=> store.removeExcepcion(btn.dataset.delExc));
+  });
+}
+
+// ---- Tabs & routing ----
+function setupTabs() {
+  $$('.tab').forEach(tab=>{
+    tab.addEventListener('click', ()=>{
+      const target = tab.dataset.tab;
+      $$('.tab').forEach(t=> t.classList.toggle('is-active', t===tab));
+      $$('.view').forEach(v=> v.classList.toggle('is-active', v.id===`view-${target}`));
+      history.replaceState(null,'',`#${target}`);
+    });
+  });
+  // hash init
+  const hash = location.hash.replace('#','');
+  if (hash && ['libreta','calendario','notas','ajustes'].includes(hash)) {
+    $(`.tab[data-tab="${hash}"]`)?.click();
+  }
+  if (hash.startsWith('/tema/')) {
+    const id = hash.split('/')[2];
+    store.setUI({ temaSeleccionado: id });
+    $(`.tab[data-tab="libreta"]`)?.click();
+  }
+  window.addEventListener('hashchange', ()=>{
+    const h = location.hash.replace('#','');
+    if (h.startsWith('/tema/')) {
+      const id = h.split('/')[2];
+      store.setUI({ temaSeleccionado: id });
+      $(`.tab[data-tab="libreta"]`)?.click();
+      // ensure view
+      $$('.tab').forEach(t=> t.classList.toggle('is-active', t.dataset.tab==='libreta'));
+      $$('.view').forEach(v=> v.classList.toggle('is-active', v.id==='view-libreta'));
+    } else if (['libreta','calendario','notas','ajustes'].includes(h)) {
+      $(`.tab[data-tab="${h}"]`)?.click();
+      store.setUI({ temaSeleccionado: null });
+    } else if (h==='') {
+      store.setUI({ temaSeleccionado: null });
+    }
+  });
+}
+
+// ---- Plantilla loading ----
+async function cargarPlantillaPorUrl(url) {
+  try {
+    const plantilla = await cargarPlantilla(url);
+    store.setPlantilla(plantilla);
+    toast(`Plantilla cargada: ${plantilla.meta.nombre}`);
+  } catch (e) {
+    toast(`Error: ${e.message}`, 4000);
+    console.error(e);
+  }
+}
+async function cargarPlantillaPorId(id) {
+  const entry = PLANTILLAS_MANIFEST.find(p=>p.id===id);
+  if (!entry) { toast('Plantilla no encontrada'); return; }
+  await cargarPlantillaPorUrl(entry.url);
+}
+
+// ---- Init ----
+async function init() {
+  setupTabs();
+
+  // Filtros bindings
+  $('#filtroAgrupacion').addEventListener('change', e=> store.setUI({ filtroAgrupacion: e.target.value }));
+  $('#filtroLibro').addEventListener('change', e=> store.setUI({ filtroLibro: e.target.value }));
+  $('#filtroEstado').addEventListener('change', e=> store.setUI({ filtroEstado: e.target.value }));
+  let busquedaTO;
+  $('#filtroBusqueda').addEventListener('input', e=>{
+    clearTimeout(busquedaTO);
+    busquedaTO = setTimeout(()=> store.setUI({ busqueda: e.target.value }), 250);
+  });
+  $('#selectorPlantilla').addEventListener('change', ()=> {}); // handled by button
+  $('#btnCargarPlantilla').addEventListener('click', ()=>{
+    const id = $('#selectorPlantilla').value;
+    cargarPlantillaPorId(id);
+  });
+  $('#inputPlantillaFile').addEventListener('change', async (e)=>{
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const json = JSON.parse(text);
+      const errores = validarPlantilla(json);
+      if (errores.length) { toast('Plantilla inválida: '+errores[0], 4000); return; }
+      store.setPlantilla(json);
+      toast('Plantilla importada');
+    } catch (err) { toast('Error al importar plantilla'); console.error(err); }
+  });
+
+  // File actions
+  $('#btnNuevo').addEventListener('click', ()=>{
+    if (store.state.fichero && store.state.dirty && !confirm('Tienes cambios sin guardar. ¿Crear fichero vacío igualmente?')) return;
+    const plantilla = store.state.plantilla;
+    if (!plantilla) { toast('Carga primero una plantilla'); return; }
+    const now = new Date().toISOString();
+    store.setFichero({
+      meta: { plantillaId: plantilla.meta.id, plantillaVersion: plantilla.meta.version, creado: now, actualizado: now },
+      calendario: { fechaInicio: now.slice(0,10), diasNoHabiles: [...(plantilla.maestros.festivosPorDefecto||[])], excepciones: [], diasTrabajados: [] },
+      temas: {},
+      notas: []
+    });
+    store.state.fileHandle = null;
+    store.state.dirty = true;
+    store.notify();
+    toast('Fichero vacío creado — recuerda Guardar');
+  });
+  $('#btnAbrir').addEventListener('click', async ()=>{
+    try {
+      const res = await store.abrirFicheroConPicker();
+      if (res?.abort) return;
+      // si fichero trae plantillaId distinto, intentar autoload plantilla
+      const fid = store.state.fichero?.meta?.plantillaId;
+      if (fid && fid !== store.state.plantilla?.meta?.id) {
+        const manifest = PLANTILLAS_MANIFEST.find(p=>p.id===fid);
+        if (manifest) {
+          await cargarPlantillaPorUrl(manifest.url);
+        } else {
+          toast(`Fichero de plantilla "${fid}" — carga manualmente la plantilla correspondiente`, 4000);
+        }
+      }
+      toast('Fichero cargado');
+    } catch (e) {
+      toast('Error al abrir fichero: '+e.message, 4000);
+      console.error(e);
+    }
+  });
+  $('#btnGuardar').addEventListener('click', async ()=>{
+    if (!store.state.fichero) { toast('Nada que guardar'); return; }
+    try {
+      const res = await store.guardarFichero();
+      toast(res.method==='fileHandle' ? 'Guardado en fichero' : 'Descargado JSON (guárdalo en tu Drive si quieres)');
+    } catch (e) { toast('Error al guardar'); console.error(e); }
+  });
+
+  // calendario nav
+  $('#calPrev').addEventListener('click', ()=>{
+    let { year, month } = store.state.ui.calendario;
+    month--; if (month<0){ month=11; year--; }
+    store.setUI({ calendario: { year, month } });
+  });
+  $('#calNext').addEventListener('click', ()=>{
+    let { year, month } = store.state.ui.calendario;
+    month++; if (month>11){ month=0; year++; }
+    store.setUI({ calendario: { year, month } });
+  });
+  $('#calHoy').addEventListener('click', ()=>{
+    store.setUI({ calendario: { year: new Date().getFullYear(), month: new Date().getMonth() } });
+    renderAgenda(hoyISO());
+  });
+  $('#btnMarcarHoyTrabajado').addEventListener('click', ()=>{
+    const hoy = hoyISO();
+    const fich = store.state.fichero;
+    if (!fich.calendario.diasTrabajados) fich.calendario.diasTrabajados=[];
+    if (!fich.calendario.diasTrabajados.includes(hoy)) {
+      fich.calendario.diasTrabajados.push(hoy);
+      store.updateFichero({ calendario: fich.calendario });
+      toast('Hoy marcado como trabajado');
+    } else toast('Ya estaba marcado');
+  });
+
+  // notas
+  $('#btnNuevaNota').addEventListener('click', ()=> openNotaDialog());
+  $('#btnCancelarNota').addEventListener('click', ()=> closeNotaDialog());
+  $('#formNota').addEventListener('submit', (e)=>{
+    e.preventDefault();
+    const texto = $('#notaTexto').value.trim();
+    if (!texto) return;
+    const color = $('#notaColor').value;
+    const tipo = $('#notaVinculoTipo').value;
+    const valor = $('#notaVinculoValor').value || null;
+    const vinculo = tipo==='ninguno' ? { tipo:'ninguno', valor:null } : { tipo, valor };
+    if (editingNotaId) {
+      store.updateNota(editingNotaId, { texto, color, vinculo });
+      toast('Nota actualizada');
+    } else {
+      store.addNota({ texto, color, vinculo });
+      toast('Nota creada');
+    }
+    closeNotaDialog();
+  });
+  $$('.color-swatch').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      $('#notaColor').value = btn.dataset.color;
+      $$('.color-swatch').forEach(s=> s.classList.remove('is-selected'));
+      btn.classList.add('is-selected');
+    });
+  });
+  $('#notaColor').addEventListener('input', (e)=>{
+    $$('.color-swatch').forEach(s=> s.classList.toggle('is-selected', s.dataset.color===e.target.value));
+  });
+  $('#notaVinculoTipo').addEventListener('change', ()=>{
+    $('#notaVinculoValor').style.display = $('#notaVinculoTipo').value==='ninguno' ? 'none' : 'block';
+  });
+  $('#filtroNotaFecha').addEventListener('change', ()=> renderNotas());
+  $('#btnLimpiarFiltroNota').addEventListener('click', ()=> { $('#filtroNotaFecha').value=''; renderNotas(); });
+
+  // maestros adds
+  $('#btnAddAgrup').addEventListener('click', ()=>{
+    const nombre = $('#newAgrupNombre').value.trim();
+    if (!nombre) return;
+    const color = $('#newAgrupColor').value;
+    const id = nombre.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || `agrup-${Date.now()}`;
+    store.state.plantilla.maestros.agrupaciones.push({ id, nombre, color });
+    $('#newAgrupNombre').value='';
+    store._guardarEnLocalStorage(); store.notify(); toast('Temática añadida');
+  });
+  $('#btnAddLibro').addEventListener('click', ()=>{
+    const nombre = $('#newLibroNombre').value.trim();
+    if (!nombre) return;
+    const agrup = $('#newLibroAgrup').value || null;
+    const id = nombre.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || `libro-${Date.now()}`;
+    store.state.plantilla.maestros.libros.push({ id, nombre, agrupacionId: agrup });
+    $('#newLibroNombre').value='';
+    store._guardarEnLocalStorage(); store.notify(); toast('Libro añadido');
+  });
+  $('#btnAddFestivo').addEventListener('click', ()=>{
+    const fecha = $('#newFestivoFecha').value;
+    if (!fecha) return;
+    const lista = store.state.fichero.calendario.diasNoHabiles || [];
+    if (!lista.includes(fecha)) lista.push(fecha);
+    store.setDiasNoHabiles(lista);
+    $('#newFestivoFecha').value='';
+    toast('Festivo añadido');
+  });
+  $('#btnAddExcepcion').addEventListener('click', ()=>{
+    const fecha = $('#newExcepcionFecha').value;
+    const motivo = $('#newExcepcionMotivo').value.trim() || 'Excepción';
+    if (!fecha) return;
+    store.addExcepcion({ fecha, motivo, habil:false });
+    $('#newExcepcionFecha').value=''; $('#newExcepcionMotivo').value='';
+    toast('Excepción añadida');
+  });
+  $('#btnExportPlantilla').addEventListener('click', ()=>{
+    if (!store.state.plantilla) return;
+    descargarJSON(store.state.plantilla, `plantilla-${store.state.plantilla.meta.id}.json`);
+  });
+  $('#btnExportFichero').addEventListener('click', ()=>{
+    if (!store.state.fichero) return;
+    descargarJSON(store.state.fichero, `opotracker-${store.state.fichero.meta.plantillaId}-${new Date().toISOString().slice(0,10)}.json`);
+  });
+  $('#inputFicheroImport').addEventListener('change', async (e)=>{
+    const file = e.target.files[0];
+    if (!file) return;
+    const text = await file.text();
+    const json = JSON.parse(text);
+    store.setFichero(json);
+    toast('Fichero importado');
+  });
+
+  // store subscribe -> re-render
+  store.subscribe(()=> {
+    renderHeader();
+    renderFiltros();
+    renderToc();
+    renderDetail();
+    renderCalendario();
+    renderNotas();
+    renderMaestros();
+  });
+
+  // carga inicial: si hay plantilla en LS, usarla; si no, intentar cargar lengua por defecto sin sobrescribir fichero si ya hay uno
+  if (!store.state.plantilla) {
+    // intentar cargar lengua si no hay nada
+    try {
+      const manifest = PLANTILLAS_MANIFEST.find(p=>p.id==='lengua-literatura-secundaria');
+      const res = await fetch(manifest.url);
+      if (res.ok) {
+        const plantilla = await res.json();
+        // solo autoload si no hay fichero previo con otra plantilla
+        if (!store.state.fichero) {
+          store.setPlantilla(plantilla);
+        } else if (store.state.fichero.meta.plantillaId===plantilla.meta.id) {
+          store.state.plantilla = plantilla;
+          store._guardarEnLocalStorage();
+          store.notify();
+        } else {
+          // hay fichero de otra plantilla, no autoload; dejar selector
+          renderHeader(); renderFiltros(); renderToc();
+        }
+      }
+    } catch (e) { console.warn('No se pudo autoload plantilla', e); }
+  }
+
+  // primer render
+  renderHeader();
+  renderFiltros();
+  renderToc();
+  renderDetail();
+  renderCalendario();
+  renderNotas();
+  renderMaestros();
+
+  // redirect de 404.html
+  const redirect = sessionStorage.redirect;
+  delete sessionStorage.redirect;
+  if (redirect && redirect !== location.href) {
+    history.replaceState(null,'', redirect);
+  }
+}
+
+init();

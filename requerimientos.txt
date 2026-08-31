@@ -1,0 +1,131 @@
+Calendario
+Tracking de días de trabajo
+Método de trabajo:
+> Registras el día en el que empiezas un tema (leer y subrayar)
+> Registras el día en el que esquematizas un tema
+> Registras los días que tardas en memorizar y hacer las tarjetas de un tema
+> El día que acabas de memorizar un tema haces un repaso:
+-> A los diez minutos
+-> El día siguiente
+-> A la semana
+-> Al mes
+-> Cada tres meses
+
+Fines de semana y festivos se cuentan como días no hábiles, por lo que pasa al siguiente día (fines de semana es lunes). Si cae un sábado o un festivo, pasa al siguiente día hábil.
+-> Crear maestro de días no hábiles (festivos, excepciones de médicos...)
+
+Listado de temas con:
+-> Estado (empezado, esquematizado, memorizado, repasado...) -> Indicar fase de repasado -> Un tema se puede abandonar. Si se abandona, no cuenta para el porcentaje total.
+-> Cada tema ha de poder tener su propio índice
+-> Barra de porcentaje de progreso (total como dentro de cada tema, el 100% se considera cuando se ha realizado el repaso del primer mes)
+-> Se ha de poder indicar que subapartado está memorizado o no para el conteo del progreso de memorizado del tema
+
+Agrupar temas por:
+-> Temática (lengua, teoría literaria y literatura)
+-> Libro en el que se encuentra (a revisar en los libros)
+
+Apartado de notas:
+-> Crear sección del estilo de sticky notes. Cada nota se puede vincular a un día o semana del calendario. Se tiene que poder configurar el color de las notas. Añade color predefinido de notas (tonalidades pastel: amarilla, azul, roja, verde y custom con selector hex)
+
+Temas:
+
+Lengua:
+[LIBRO 1]
+Lenguaje y comunicación. Competencia lingüística y competencia comunicativa.
+Teorías lingüísticas actuales.
+Lenguaje y pensamiento.
+Lenguaje verbal y lenguajes no verbales en la comunicación humana. Relaciones.
+Los medios de comunicación, hoy. Información, opinión y persuasión. La publicidad.
+El proceso de comunicación. La situación comunicativa.
+Las lenguas de España. Formación y evolución. Sus variedades dialectales.
+Bilingüísmo y diglosia. Lenguas en contacto. La normalización lingüística.
+El español de América. El español en el mundo: situación y perspectivas de difusión.
+Lengua como sistema. La norma lingüística. Las variedades sociales y funcionales de la lengua.
+Fonética y fonología. El sistema fonológico del español y sus variantes más significativas.
+La estructura de la palabra. Flexión, derivación y composición. La organización del léxico español
+Relaciones semánticas entre las palabras: hiponimia, sinonimia, polisemia, homonimia y antonimia. Los cambios de sentido.
+El sintagma nominal.
+El sintagma verbal.
+Relaciones sintácticas: sujeto y predicado.
+La oración: constituyentes, estructura y modalidades. La proposición.
+
+[Libro 2]
+Elementos lingüísticos para la expresión de la cantidad, la cualidad y el grado.
+Elementos lingüísticos para la expresión del tiempo, el espacio y el modo.
+Expresión de la aserción, la objeción, la opinión, el deseo y la exhortación.
+Expresión de la duda, la hipótesis y el contraste.
+Expresión de la causa, la consecuencia y la finalidad
+El texto como unidad comunicativa. Su adecuación al contexto. El discurso.
+Coherencia textual: deixis, anáfora y catáfora. La progresión temática.
+Cohesión textual: estructuras, conectores, relacionantes y marcas de organización.
+
+Teoría literaria:
+El texto narrativo. Estructuras y características.
+El texto descriptivo. Estructuras y características.
+El texto expositivo. Estructuras y características.
+El texto dialógico. Estructuras y características.
+El texto argumentativo. Estructuras y técnicas.
+La comprensión y expresión de textos orales. Bases lingüísticas, psicológicas y pedagógicas.
+La comprensión y expresión de textos escritos. Bases lingüísticas, psicológicas y pedagógicas.
+
+[Libro 3]
+El discurso literario como producto lingüístico, estético y social. Los recursos expresivos de la literatura. Estilística y retórica.
+Análisis y crítica literaria. Métodos, instrumentos y técnicas.
+Didáctica de la literatura. La educación literaria.
+El género literario. Teoría de los géneros.
+Los géneros narrativos.
+La lírica y sus convenciones.
+El teatro: texto dramático y espectáculo.
+El ensayo. El periodismo y su irrupción en la literatura.
+
+Literatura:
+Las fuentes y los orígenes de la literatura occidental. La Biblia. Los clásicos greco-latinos.
+La épica medieval. Los cantares de gesta. «El cantar de Mío Cid».
+El Mester de Clerecía. Gonzalo de Berceo. El Arcipreste de Hita.
+La prosa medieval. La escuela de traductores de Toledo. Alfonso X el Sabio y don Juan Manuel.
+Lírica culta y lírica popular en el siglo XV. Los cancioneros. Jorge Manrique. El romancero.
+«La Celestina».
+La lírica renacentista. Las formas y el espíritu italianos en la poesía española. Garcilaso de la Vega.
+La lírica renacentista en fray Luis de León, San Juan de la Cruz y Santa Teresa.
+La novela en los siglos de oro. El lazarillo de Tormes. La novela picaresca.
+El Quijote.
+La lírica en el Barroco: Góngora, Quevedo y Lope de Vega.
+Creación del teatro nacional. Lope de Vega.
+
+[Libro 4]
+Evolución del teatro barroco: Calderón de la Barca y Tirso de Molina.
+Los teatros nacionales de Inglaterra y Francia en el Barroco. Relaciones y diferencias con el teatro español.
+La literatura española en el siglo XVIII.
+Formas originales del ensayo literario. Evolución en los siglos XVIII y XIX. El ensayo en el siglo XX.
+El movimiento romántico y sus repercusiones en España.
+Realismo y naturalismo en la novela del siglo XIX.
+El Realismo en la novela de Benito Pérez Galdós.
+Modernismo y 98 como fenómeno histórico, social y estético.
+La renovación de la lírica española: final del siglo XIX y principios del XX.
+Las vanguardias literarias europeas y española. Relaciones.
+La lírica en el grupo poético del 27.
+La novela española en la primera mitad del siglo XX.
+Nuevas formas del teatro español en la primera mitad del siglo XX. Valle-Inclán. García Lorca.
+Nuevos modelos narrativos en España a partir de 1940.
+La narrativa hispanoamericana en el siglo XX.
+La poesía española a partir de 1940.
+La poesía hispanoamericana en el siglo XX.
+El teatro español a partir de 1940.
+Recuperación de la literatura de tradición oral. Tópicos y formas.
+La literatura en lengua catalana, gallega y vasca: Obras más relevantes y situación actual.
+
+Sistema de diseño
+-> Paleta de colores entorno al 90D5FF
+-> Cuando un tema o subtema está completado, ha de aparecer como subrayado con un rotulador subrayador (añadir animación de subrayado)
+-> Si un tema o subtema está abandonado, debe aparecer como tachado.
+-> Estética de libreta de puntos estilo escolar
+-> Distintos colores para cada agrupación de temas
+---> Lengua: rosa claro (chansey)
+---> Teoría literaria: morado claro (lavanda)
+---> Literatura: verde claro (césped)
+-> La tipografía ha de ser estilo manuscrita pero que sea fácil de leer. La alternativa ha de ser gratuita. -> Lo ideal es Architects doughter.
+-> La visualización de los temas y los subtemas ha de ser como una libreta. En la primera página se ve el índice de temas, con enlaces a cada uno de los temas. 
+
+Se guarda a través de un fichero en local, Drive... Como se hace en draw.io. Si no, te lo muestra vacío.
+
+Plantéalo para que esto sea totalmente configurable. Esta es la plantilla de la oposición de lengua y literatura. Debe haber una sección de configuración de datos maestros para poder agrupar los temas, subtemas por libros, temáticas...

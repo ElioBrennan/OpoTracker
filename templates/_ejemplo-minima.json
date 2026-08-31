@@ -1,0 +1,62 @@
+{
+  "meta": {
+    "id": "ejemplo-minima",
+    "nombre": "Plantilla de ejemplo mínima",
+    "version": "1.0.0",
+    "descripcion": "Plantilla mínima de 2 temas para probar OpoTracker sin cargar la de Lengua.",
+    "autor": "OpoTracker"
+  },
+  "config": {
+    "paleta": {
+      "primary": "#90D5FF",
+      "agrupaciones": {
+        "general": "#FFD6E8",
+        "especifico": "#D8B4FE"
+      }
+    },
+    "tipografia": { "principal": "Architects Daughter", "fallback": "cursive, sans-serif" },
+    "estetica": "libreta-puntos"
+  },
+  "maestros": {
+    "agrupaciones": [
+      { "id": "general", "nombre": "General", "color": "#FFD6E8" },
+      { "id": "especifico", "nombre": "Específico", "color": "#D8B4FE" }
+    ],
+    "libros": [
+      { "id": "libro-a", "nombre": "Libro A", "agrupacionId": "general" },
+      { "id": "libro-b", "nombre": "Libro B", "agrupacionId": "especifico" }
+    ],
+    "diasNoHabilesRecurrentes": { "sabado": true, "domingo": true },
+    "festivosPorDefecto": ["2026-01-01"]
+  },
+  "temas": [
+    {
+      "id": "t01",
+      "numero": 1,
+      "titulo": "Tema de ejemplo 1 — Introducción",
+      "agrupacionId": "general",
+      "libroId": "libro-a",
+      "subtemas": [],
+      "indiceMarkdown": ""
+    },
+    {
+      "id": "t02",
+      "numero": 2,
+      "titulo": "Tema de ejemplo 2 — Desarrollo",
+      "agrupacionId": "especifico",
+      "libroId": "libro-b",
+      "subtemas": [],
+      "indiceMarkdown": ""
+    }
+  ],
+  "metodoTrabajo": {
+    "fases": ["no-iniciado", "empezado", "esquematizado", "memorizando", "memorizado", "repaso-pendiente", "completado", "abandonado"],
+    "repasos": [
+      { "id": "r10m", "etiqueta": "10 min", "offset": "10m" },
+      { "id": "r1d", "etiqueta": "1 día", "offset": "1d" },
+      { "id": "r1s", "etiqueta": "1 semana", "offset": "7d" },
+      { "id": "r1m", "etiqueta": "1 mes", "offset": "30d" },
+      { "id": "r3m", "etiqueta": "3 meses", "offset": "90d" }
+    ]
+  }
+}

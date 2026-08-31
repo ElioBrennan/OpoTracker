@@ -1,0 +1,132 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OpoTracker Plantilla",
+  "description": "Schema para plantillas de OpoTracker. Define catálogo de temas, maestros y método de trabajo.",
+  "type": "object",
+  "required": ["meta", "config", "maestros", "temas", "metodoTrabajo"],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["id", "nombre", "version"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "nombre": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "descripcion": { "type": "string" },
+        "autor": { "type": "string" }
+      }
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "paleta": {
+          "type": "object",
+          "properties": {
+            "primary": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+            "agrupaciones": {
+              "type": "object",
+              "additionalProperties": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+            }
+          }
+        },
+        "tipografia": {
+          "type": "object",
+          "properties": {
+            "principal": { "type": "string" },
+            "fallback": { "type": "string" }
+          }
+        },
+        "estetica": { "type": "string", "enum": ["libreta-puntos", "liso"] }
+      }
+    },
+    "maestros": {
+      "type": "object",
+      "required": ["agrupaciones", "libros"],
+      "properties": {
+        "agrupaciones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "nombre", "color"],
+            "properties": {
+              "id": { "type": "string" },
+              "nombre": { "type": "string" },
+              "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+            }
+          }
+        },
+        "libros": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "nombre"],
+            "properties": {
+              "id": { "type": "string" },
+              "nombre": { "type": "string" },
+              "agrupacionId": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "diasNoHabilesRecurrentes": {
+          "type": "object",
+          "properties": {
+            "sabado": { "type": "boolean" },
+            "domingo": { "type": "boolean" }
+          }
+        },
+        "festivosPorDefecto": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        }
+      }
+    },
+    "temas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "numero", "titulo", "agrupacionId"],
+        "properties": {
+          "id": { "type": "string" },
+          "numero": { "type": "integer", "minimum": 1 },
+          "titulo": { "type": "string", "minLength": 1 },
+          "agrupacionId": { "type": "string" },
+          "libroId": { "type": ["string", "null"] },
+          "subtemas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "titulo"],
+              "properties": {
+                "id": { "type": "string" },
+                "titulo": { "type": "string" }
+              }
+            }
+          },
+          "indiceMarkdown": { "type": "string" }
+        }
+      }
+    },
+    "metodoTrabajo": {
+      "type": "object",
+      "required": ["fases", "repasos"],
+      "properties": {
+        "fases": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "repasos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "etiqueta", "offset"],
+            "properties": {
+              "id": { "type": "string" },
+              "etiqueta": { "type": "string" },
+              "offset": { "type": "string", "pattern": "^\\d+(m|h|d)$" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

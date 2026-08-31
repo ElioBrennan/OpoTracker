@@ -1,0 +1,120 @@
+{
+  "meta": {
+    "id": "lengua-literatura-secundaria",
+    "nombre": "Profesorado Secundaria - Lengua Castellana y Literatura",
+    "version": "1.0.0",
+    "descripcion": "Plantilla completa de 72 temas de Lengua Castellana y Literatura para oposiciones de Profesorado de Secundaria. Basada en requerimientos.txt.",
+    "autor": "OpoTracker"
+  },
+  "config": {
+    "paleta": {
+      "primary": "#90D5FF",
+      "agrupaciones": {
+        "lengua": "#FFB6D9",
+        "teoria-literaria": "#D8B4FE",
+        "literatura": "#BBF7D5"
+      }
+    },
+    "tipografia": { "principal": "Architects Daughter", "fallback": "cursive, sans-serif" },
+    "estetica": "libreta-puntos"
+  },
+  "maestros": {
+    "agrupaciones": [
+      { "id": "lengua", "nombre": "Lengua", "color": "#FFB6D9" },
+      { "id": "teoria-literaria", "nombre": "Teoría literaria", "color": "#D8B4FE" },
+      { "id": "literatura", "nombre": "Literatura", "color": "#BBF7D5" }
+    ],
+    "libros": [
+      { "id": "libro-1", "nombre": "Libro 1", "agrupacionId": "lengua" },
+      { "id": "libro-2", "nombre": "Libro 2", "agrupacionId": "lengua" },
+      { "id": "libro-3", "nombre": "Libro 3", "agrupacionId": "teoria-literaria" },
+      { "id": "libro-4", "nombre": "Libro 4", "agrupacionId": "literatura" }
+    ],
+    "diasNoHabilesRecurrentes": { "sabado": true, "domingo": true },
+    "festivosPorDefecto": ["2026-01-01", "2026-01-06", "2026-04-03", "2026-05-01", "2026-08-15", "2026-10-12", "2026-11-01", "2026-12-06", "2026-12-08", "2026-12-25"]
+  },
+  "temas": [
+    { "id": "t01", "numero": 1, "titulo": "Lenguaje y comunicación. Competencia lingüística y competencia comunicativa.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t02", "numero": 2, "titulo": "Teorías lingüísticas actuales.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t03", "numero": 3, "titulo": "Lenguaje y pensamiento.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t04", "numero": 4, "titulo": "Lenguaje verbal y lenguajes no verbales en la comunicación humana. Relaciones.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t05", "numero": 5, "titulo": "Los medios de comunicación, hoy. Información, opinión y persuasión. La publicidad.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t06", "numero": 6, "titulo": "El proceso de comunicación. La situación comunicativa.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t07", "numero": 7, "titulo": "Las lenguas de España. Formación y evolución. Sus variedades dialectales.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t08", "numero": 8, "titulo": "Bilingüísmo y diglosia. Lenguas en contacto. La normalización lingüística.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t09", "numero": 9, "titulo": "El español de América. El español en el mundo: situación y perspectivas de difusión.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t10", "numero": 10, "titulo": "Lengua como sistema. La norma lingüística. Las variedades sociales y funcionales de la lengua.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t11", "numero": 11, "titulo": "Fonética y fonología. El sistema fonológico del español y sus variantes más significativas.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t12", "numero": 12, "titulo": "La estructura de la palabra. Flexión, derivación y composición. La organización del léxico español", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t13", "numero": 13, "titulo": "Relaciones semánticas entre las palabras: hiponimia, sinonimia, polisemia, homonimia y antonimia. Los cambios de sentido.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t14", "numero": 14, "titulo": "El sintagma nominal.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t15", "numero": 15, "titulo": "El sintagma verbal.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t16", "numero": 16, "titulo": "Relaciones sintácticas: sujeto y predicado.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t17", "numero": 17, "titulo": "La oración: constituyentes, estructura y modalidades. La proposición.", "agrupacionId": "lengua", "libroId": "libro-1", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t18", "numero": 18, "titulo": "Elementos lingüísticos para la expresión de la cantidad, la cualidad y el grado.", "agrupacionId": "lengua", "libroId": "libro-2", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t19", "numero": 19, "titulo": "Elementos lingüísticos para la expresión del tiempo, el espacio y el modo.", "agrupacionId": "lengua", "libroId": "libro-2", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t20", "numero": 20, "titulo": "Expresión de la aserción, la objeción, la opinión, el deseo y la exhortación.", "agrupacionId": "lengua", "libroId": "libro-2", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t21", "numero": 21, "titulo": "Expresión de la duda, la hipótesis y el contraste.", "agrupacionId": "lengua", "libroId": "libro-2", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t22", "numero": 22, "titulo": "Expresión de la causa, la consecuencia y la finalidad", "agrupacionId": "lengua", "libroId": "libro-2", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t23", "numero": 23, "titulo": "El texto como unidad comunicativa. Su adecuación al contexto. El discurso.", "agrupacionId": "lengua", "libroId": "libro-2", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t24", "numero": 24, "titulo": "Coherencia textual: deixis, anáfora y catáfora. La progresión temática.", "agrupacionId": "lengua", "libroId": "libro-2", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t25", "numero": 25, "titulo": "Cohesión textual: estructuras, conectores, relacionantes y marcas de organización.", "agrupacionId": "lengua", "libroId": "libro-2", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t26", "numero": 26, "titulo": "El texto narrativo. Estructuras y características.", "agrupacionId": "teoria-literaria", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t27", "numero": 27, "titulo": "El texto descriptivo. Estructuras y características.", "agrupacionId": "teoria-literaria", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t28", "numero": 28, "titulo": "El texto expositivo. Estructuras y características.", "agrupacionId": "teoria-literaria", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t29", "numero": 29, "titulo": "El texto dialógico. Estructuras y características.", "agrupacionId": "teoria-literaria", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t30", "numero": 30, "titulo": "El texto argumentativo. Estructuras y técnicas.", "agrupacionId": "teoria-literaria", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t31", "numero": 31, "titulo": "La comprensión y expresión de textos orales. Bases lingüísticas, psicológicas y pedagógicas.", "agrupacionId": "teoria-literaria", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t32", "numero": 32, "titulo": "La comprensión y expresión de textos escritos. Bases lingüísticas, psicológicas y pedagógicas.", "agrupacionId": "teoria-literaria", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t33", "numero": 33, "titulo": "El discurso literario como producto lingüístico, estético y social. Los recursos expresivos de la literatura. Estilística y retórica.", "agrupacionId": "teoria-literaria", "libroId": "libro-3", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t34", "numero": 34, "titulo": "Análisis y crítica literaria. Métodos, instrumentos y técnicas.", "agrupacionId": "teoria-literaria", "libroId": "libro-3", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t35", "numero": 35, "titulo": "Didáctica de la literatura. La educación literaria.", "agrupacionId": "teoria-literaria", "libroId": "libro-3", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t36", "numero": 36, "titulo": "El género literario. Teoría de los géneros.", "agrupacionId": "teoria-literaria", "libroId": "libro-3", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t37", "numero": 37, "titulo": "Los géneros narrativos.", "agrupacionId": "teoria-literaria", "libroId": "libro-3", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t38", "numero": 38, "titulo": "La lírica y sus convenciones.", "agrupacionId": "teoria-literaria", "libroId": "libro-3", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t39", "numero": 39, "titulo": "El teatro: texto dramático y espectáculo.", "agrupacionId": "teoria-literaria", "libroId": "libro-3", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t40", "numero": 40, "titulo": "El ensayo. El periodismo y su irrupción en la literatura.", "agrupacionId": "teoria-literaria", "libroId": "libro-3", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t41", "numero": 41, "titulo": "Las fuentes y los orígenes de la literatura occidental. La Biblia. Los clásicos greco-latinos.", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t42", "numero": 42, "titulo": "La épica medieval. Los cantares de gesta. «El cantar de Mío Cid».", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t43", "numero": 43, "titulo": "El Mester de Clerecía. Gonzalo de Berceo. El Arcipreste de Hita.", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t44", "numero": 44, "titulo": "La prosa medieval. La escuela de traductores de Toledo. Alfonso X el Sabio y don Juan Manuel.", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t45", "numero": 45, "titulo": "Lírica culta y lírica popular en el siglo XV. Los cancioneros. Jorge Manrique. El romancero.", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t46", "numero": 46, "titulo": "«La Celestina».", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t47", "numero": 47, "titulo": "La lírica renacentista. Las formas y el espíritu italianos en la poesía española. Garcilaso de la Vega.", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t48", "numero": 48, "titulo": "La lírica renacentista en fray Luis de León, San Juan de la Cruz y Santa Teresa.", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t49", "numero": 49, "titulo": "La novela en los siglos de oro. El lazarillo de Tormes. La novela picaresca.", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t50", "numero": 50, "titulo": "El Quijote.", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t51", "numero": 51, "titulo": "La lírica en el Barroco: Góngora, Quevedo y Lope de Vega.", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t52", "numero": 52, "titulo": "Creación del teatro nacional. Lope de Vega.", "agrupacionId": "literatura", "libroId": null, "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t53", "numero": 53, "titulo": "Evolución del teatro barroco: Calderón de la Barca y Tirso de Molina.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t54", "numero": 54, "titulo": "Los teatros nacionales de Inglaterra y Francia en el Barroco. Relaciones y diferencias con el teatro español.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t55", "numero": 55, "titulo": "La literatura española en el siglo XVIII.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t56", "numero": 56, "titulo": "Formas originales del ensayo literario. Evolución en los siglos XVIII y XIX. El ensayo en el siglo XX.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t57", "numero": 57, "titulo": "El movimiento romántico y sus repercusiones en España.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t58", "numero": 58, "titulo": "Realismo y naturalismo en la novela del siglo XIX.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t59", "numero": 59, "titulo": "El Realismo en la novela de Benito Pérez Galdós.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t60", "numero": 60, "titulo": "Modernismo y 98 como fenómeno histórico, social y estético.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t61", "numero": 61, "titulo": "La renovación de la lírica española: final del siglo XIX y principios del XX.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t62", "numero": 62, "titulo": "Las vanguardias literarias europeas y española. Relaciones.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t63", "numero": 63, "titulo": "La lírica en el grupo poético del 27.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t64", "numero": 64, "titulo": "La novela española en la primera mitad del siglo XX.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t65", "numero": 65, "titulo": "Nuevas formas del teatro español en la primera mitad del siglo XX. Valle-Inclán. García Lorca.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t66", "numero": 66, "titulo": "Nuevos modelos narrativos en España a partir de 1940.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t67", "numero": 67, "titulo": "La narrativa hispanoamericana en el siglo XX.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t68", "numero": 68, "titulo": "La poesía española a partir de 1940.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t69", "numero": 69, "titulo": "La poesía hispanoamericana en el siglo XX.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t70", "numero": 70, "titulo": "El teatro español a partir de 1940.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t71", "numero": 71, "titulo": "Recuperación de la literatura de tradición oral. Tópicos y formas.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" },
+    { "id": "t72", "numero": 72, "titulo": "La literatura en lengua catalana, gallega y vasca: Obras más relevantes y situación actual.", "agrupacionId": "literatura", "libroId": "libro-4", "subtemas": [], "indiceMarkdown": "" }
+  ],
+  "metodoTrabajo": {
+    "fases": ["no-iniciado", "empezado", "esquematizado", "memorizando", "memorizado", "repaso-pendiente", "completado", "abandonado"],
+    "repasos": [
+      { "id": "r10m", "etiqueta": "10 min", "offset": "10m" },
+      { "id": "r1d", "etiqueta": "1 día", "offset": "1d" },
+      { "id": "r1s", "etiqueta": "1 semana", "offset": "7d" },
+      { "id": "r1m", "etiqueta": "1 mes", "offset": "30d" },
+      { "id": "r3m", "etiqueta": "3 meses", "offset": "90d" }
+    ]
+  }
+}
