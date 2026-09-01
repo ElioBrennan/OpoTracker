@@ -1,6 +1,6 @@
 import { store } from './storage/store.js';
 import { cargarPlantilla, validarPlantilla } from './templates/loader.js';
-import { toISODate, generarMes, esHabil, hoyISO, esRepasoRecurrente, ocurrenciasEnMes, proximasOcurrencias, generarRecurrencias } from './domain/calendar.js';
+import { toISODate, parseISODate, addDays, generarMes, esHabil, hoyISO, esRepasoRecurrente, ocurrenciasEnMes, proximasOcurrencias, generarRecurrencias, getMondayISO, sameWeek } from './domain/calendar.js';
 import { progresoTema, progresoGlobal, etiquetaEstado } from './domain/progress.js';
 import { descargarJSON } from './storage/file.js';
 
@@ -24,33 +24,22 @@ function toast(msg, ms=2500) {
 }
 function formatFecha(iso) {
   if (!iso) return '—';
-  // si es ISO datetime, mostrar fecha y hora
-  if (iso.includes('T')) {
-    const d = new Date(iso);
-    return d.toLocaleString('es-ES', { dateStyle:'short', timeStyle:'short'});
-  }
-  const [y,m,d] = iso.split('-');
+  // compatibilidad: si viene con hora (legacy), mostrar solo fecha
+  const soloFecha = iso.slice(0,10);
+  const [y,m,d] = soloFecha.split('-');
+  if (!y || !m || !d) return iso;
   return `${d}/${m}/${y}`;
 }
-function toDatetimeLocalValue(iso) {
+function toDateValue(iso) {
   if (!iso) return '';
-  try {
-    if (iso.includes('T')) {
-      const d = new Date(iso);
-      if (Number.isNaN(d.getTime())) return iso.slice(0,16);
-      const pad = (n) => String(n).padStart(2,'0');
-      return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    } else {
-      // solo fecha YYYY-MM-DD -> a las 09:00 por defecto para que no sea medianoche, pero mostramos 00:00 para edición neutra
-      return `${iso}T00:00`;
-    }
-  } catch { return ''; }
+  return iso.slice(0,10);
 }
-function nowDatetimeLocalValue() {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2,'0');
-  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+// alias legacy para no romper referencias antiguas si quedara alguna
+const toDatetimeLocalValue = toDateValue;
+function todayISOValue() {
+  return toISODate(new Date());
 }
+const nowDatetimeLocalValue = todayISOValue;
 const ESTADO_A_FECHA = {
   'empezado': 'empezado',
   'esquematizado': 'esquematizado',
@@ -66,7 +55,7 @@ const FECHA_A_LABEL = {
   'memorizado': 'Memorizado'
 };
 
-// ---- Dialogo estado fecha/hora ----
+// ---- Dialogo estado fecha (solo día) ----
 let estadoFechaPending = { temaId: null, nuevoEstado: null };
 function openEstadoFechaDialog(temaId, nuevoEstado, fechaPrefill = null) {
   estadoFechaPending = { temaId, nuevoEstado };
@@ -82,11 +71,11 @@ function openEstadoFechaDialog(temaId, nuevoEstado, fechaPrefill = null) {
   const etiqueta = etiquetaEstado(nuevoEstado);
   title.textContent = fechaExistente ? `Editar ${etiqueta}` : `Asignar ${etiqueta}`;
   desc.textContent = fechaExistente
-    ? `Ya existe fecha ${formatFecha(fechaExistente)}. Elige nuevo día/hora o quita el estado.`
-    : `Elige el día y la hora para "${etiqueta}". Se guardará con esa fecha.`;
+    ? `Ya existe fecha ${formatFecha(fechaExistente)}. Elige nuevo día o quita el estado.`
+    : `Elige el día para "${etiqueta}". Solo se guarda el día, sin hora.`;
 
-  // valor por defecto: fecha existente o fechaPrefill o ahora
-  const valor = fechaPrefill || (fechaExistente ? toDatetimeLocalValue(fechaExistente) : nowDatetimeLocalValue());
+  // valor por defecto: fecha existente o fechaPrefill o hoy
+  const valor = fechaPrefill ? fechaPrefill.slice(0,10) : (fechaExistente ? toDateValue(fechaExistente) : todayISOValue());
   input.value = valor;
 
   // mostrar botón quitar si hay fecha existente
@@ -314,14 +303,14 @@ function renderDetail() {
     { clave:'memorizado', icon:'✅', label:'Memorizado' },
   ];
   html += `<div class="timeline timeline--editable" style="flex-direction:column; gap:8px">`;
-  html += `<div class="muted small" style="margin-bottom:2px">Fechas por fase — elige día y hora. Puedes asignar o quitar cada fase de forma independiente.</div>`;
+  html += `<div class="muted small" style="margin-bottom:2px">Fechas por fase — elige solo el día (sin hora). Puedes asignar o quitar cada fase de forma independiente.</div>`;
   for (const f of fasesTimeline) {
     const val = fechas[f.clave];
     const has = !!val;
     html += `
       <div class="timeline__row" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; background:${has?'var(--primary-100)':'white'}; border:1px solid var(--border); border-radius:8px">
         <span style="min-width:170px; font-size:13px">${f.icon} ${f.label}: <b>${has?formatFecha(val):'—'}</b></span>
-        <input type="datetime-local" class="input input--small timeline__input" style="max-width:210px; flex:1" data-fecha-clave="${f.clave}" value="${toDatetimeLocalValue(val)}">
+        <input type="date" class="input input--small timeline__input" style="max-width:190px; flex:1" data-fecha-clave="${f.clave}" value="${toDateValue(val)}">
         ${has
           ? `<button class="btn btn--small btn--ghost" data-clear-fecha="${f.clave}" title="Desasignar este estado (borra su fecha)">✕ Quitar</button>`
           : `<button class="btn btn--small btn--primary" data-asignar-fecha="${f.clave}">Asignar</button>`
@@ -391,13 +380,17 @@ function renderDetail() {
         const previsto = r.previsto || r.previstoHabil;
         html += `
         <div class="repaso-row ${hecho?'is-hecho':''}" style="flex-direction:column; align-items:stretch; gap:6px; background:${hecho ? '#F0FDF4' : '#FFFBEB'}; border-color:${hecho ? '#BBF7D5' : '#FFE4A3'}">
-          <div style="display:flex; gap:8px; align-items:center; width:100%">
+          <div style="display:flex; gap:8px; align-items:center; width:100%; flex-wrap:wrap">
             <input type="checkbox" ${hecho?'checked':''} data-repaso="${rc.id}">
-            <div style="flex:1">
+            <div style="flex:1; min-width:160px">
               <div><b>${rc.etiqueta} ↺</b> <span class="badge" style="background:#FFE4A3">Recurrente cada 3 meses</span> ${es10m?'<span class="muted small">(no desplaza)</span>':''}</div>
-              <div class="muted small">Primero previsto: ${formatFecha(previsto)} ${r.previstoOriginal && r.previstoOriginal!==r.previsto?`· original ${formatFecha(r.previstoOriginal)}`:''} ${hecho?`· hecho ${formatFecha(r.hecho)}`:''}</div>
+              <div class="muted small">Previsto: ${formatFecha(previsto)} ${r.previstoOriginal && r.previstoOriginal!==r.previsto?`· original ${formatFecha(r.previstoOriginal)}`:''} ${hecho?`· hecho ${formatFecha(r.hecho)}`:''}</div>
             </div>
-            <span class="badge">${hecho?'✓ Hecho':'Pendiente'}</span>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap">
+              ${hecho ? `<input type="date" class="input input--small" style="max-width:150px" data-repaso-fecha="${rc.id}" value="${toDateValue(r.hecho)}" title="Día en que hiciste el repaso (editable)">` : ''}
+              ${hecho ? `<button class="btn btn--small btn--ghost" data-clear-repaso="${rc.id}" title="Quitar fecha de hecho">✕</button>` : ''}
+              <span class="badge">${hecho?'✓ Hecho':'Pendiente'}</span>
+            </div>
           </div>
           <div class="muted small" style="padding:6px 8px; background:white; border-radius:6px; border:1px dashed var(--border)">
             <b>Se repite cada 3 meses (90 días)</b> — se ve en el calendario todas las veces que pasen 3 meses, no solo una.<br>
@@ -416,7 +409,11 @@ function renderDetail() {
               <div class="muted small">Previsto: ${formatFecha(previsto)} ${r.previstoOriginal && r.previstoOriginal!==r.previsto?`· original ${formatFecha(r.previstoOriginal)}`:''} ${hecho?`· hecho ${formatFecha(r.hecho)}`:''}</div>
             </div>
           </div>
-          <span class="badge">${hecho?'✓ Hecho':'Pendiente'}</span>
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap">
+            ${hecho ? `<input type="date" class="input input--small" style="max-width:150px" data-repaso-fecha="${rc.id}" value="${toDateValue(r.hecho)}" title="Día en que hiciste el repaso (editable)">` : ''}
+            ${hecho ? `<button class="btn btn--small btn--ghost" data-clear-repaso="${rc.id}" title="Quitar fecha de hecho">✕</button>` : ''}
+            <span class="badge">${hecho?'✓ Hecho':'Pendiente'}</span>
+          </div>
         </div>`;
       }
     }
@@ -427,7 +424,7 @@ function renderDetail() {
 
   detailEl.innerHTML = html;
 
-  // binds — selector de estado con fecha/hora
+  // binds — selector de estado con fecha (solo día)
   const selectEstado = $('#selectEstado');
   let estadoPrevio = prog.estado;
   selectEstado?.addEventListener('change', (e)=>{
@@ -457,7 +454,7 @@ function renderDetail() {
       toast('Estado desasignado');
     }
   });
-  // timeline fecha/hora editable
+  // timeline fecha editable (solo día)
   detailEl.querySelectorAll('input[data-fecha-clave]').forEach(inp=>{
     inp.addEventListener('change', ()=>{
       const clave = inp.dataset.fechaClave;
@@ -466,18 +463,18 @@ function renderDetail() {
       if (!val) {
         // si vacían el input, interpretamos como quitar
         if (confirm('¿Borrar la fecha de esta fase?')) store.clearFecha(temaId, clave);
-        else inp.value = toDatetimeLocalValue(progActual?.fechas?.[clave]);
+        else inp.value = toDateValue(progActual?.fechas?.[clave]);
         return;
       }
       if (clave==='memorizado' && progActual?.repasos && Object.keys(progActual.repasos).length>0) {
         const tieneHechos = Object.values(progActual.repasos).some(r=>r.hecho);
         if (tieneHechos) {
           if (!confirm('Cambiar la fecha de memorizado recalculará todos los repasos y borrará el progreso de repasos hechos. ¿Continuar?')) {
-            inp.value = toDatetimeLocalValue(progActual?.fechas?.[clave]);
+            inp.value = toDateValue(progActual?.fechas?.[clave]);
             return;
           }
         } else if (!confirm('Cambiar la fecha de memorizado recalculará todas las fechas de repaso. ¿Continuar?')) {
-          inp.value = toDatetimeLocalValue(progActual?.fechas?.[clave]);
+          inp.value = toDateValue(progActual?.fechas?.[clave]);
           return;
         }
       }
@@ -499,9 +496,7 @@ function renderDetail() {
       const clave = btn.dataset.asignarFecha;
       const inp = detailEl.querySelector(`input[data-fecha-clave="${clave}"]`);
       let val = inp?.value;
-      if (!val) val = nowDatetimeLocalValue();
-      // si el input estaba vacío, abrir diálogo para elegir con precisión; si ya tenía valor, usarlo
-      // para memorizado, si no hay valor, abrir diálogo de estado memorizado para coherencia
+      if (!val) val = todayISOValue();
       const estadoParaClave = { 'empezado':'empezado', 'esquematizado':'esquematizado', 'memorizacionInicio':'memorizando', 'memorizado':'memorizado' }[clave];
       if (!inp?.value) {
         openEstadoFechaDialog(temaId, estadoParaClave, val);
@@ -577,7 +572,35 @@ function renderDetail() {
   });
 
   detailEl.querySelectorAll('input[data-repaso]').forEach(cb=>{
-    cb.addEventListener('change', ()=> store.toggleRepaso(temaId, cb.dataset.repaso));
+    cb.addEventListener('change', ()=> {
+      const rid = cb.dataset.repaso;
+      if (cb.checked) {
+        // si acaba de marcar, usar hoy o el valor del input de fecha si existía
+        const fechaInput = detailEl.querySelector(`input[data-repaso-fecha="${rid}"]`);
+        const fecha = fechaInput?.value || todayISOValue();
+        store.setRepasoHecho(temaId, rid, fecha);
+      } else {
+        store.setRepasoHecho(temaId, rid, null);
+      }
+    });
+  });
+  detailEl.querySelectorAll('input[data-repaso-fecha]').forEach(inp=>{
+    inp.addEventListener('change', ()=>{
+      const rid = inp.dataset.repasoFecha;
+      const val = inp.value;
+      if (!val) {
+        store.setRepasoHecho(temaId, rid, null);
+      } else {
+        store.setRepasoHecho(temaId, rid, val);
+        toast(`Repaso ${rid} marcado como hecho el ${formatFecha(val)}`);
+      }
+    });
+  });
+  detailEl.querySelectorAll('button[data-clear-repaso]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const rid = btn.dataset.clearRepaso;
+      store.setRepasoHecho(temaId, rid, null);
+    });
   });
   $('#btnForzarRepasos')?.addEventListener('click', ()=>{
     store.generarRepasos(temaId, new Date().toISOString());
@@ -650,14 +673,21 @@ function renderCalendario() {
     }
   }
   const notasPorDia = new Map();
-  const notasPorSemana = [];
   for (const n of fichero.notas || []) {
-    if (n.vinculo?.tipo==='dia' && n.vinculo.valor) {
+    if (!n.vinculo?.valor) continue;
+    if (n.vinculo?.tipo==='dia') {
       const iso = n.vinculo.valor.slice(0,10);
       if (!notasPorDia.has(iso)) notasPorDia.set(iso, []);
       notasPorDia.get(iso).push(n);
     } else if (n.vinculo?.tipo==='semana') {
-      notasPorSemana.push(n);
+      const monday = getMondayISO(n.vinculo.valor.slice(0,10));
+      if (!monday) continue;
+      // Expandir nota de semana a sus 7 días (lunes-domingo) para que aparezca en cada día del calendario
+      for (let i = 0; i < 7; i++) {
+        const iso = toISODate(addDays(parseISODate(monday), i));
+        if (!notasPorDia.has(iso)) notasPorDia.set(iso, []);
+        notasPorDia.get(iso).push(n);
+      }
     }
   }
 
@@ -743,14 +773,23 @@ function renderAgenda(iso) {
     for (const {tema, rid, r, recurrente, n} of repasosHoy) {
       const label = recurrente ? `${rid} ↺ cada 3m${n>0 ? ' · x'+(n+1) : ''}` : rid;
       const extra = recurrente ? '<span class="muted small" title="Repaso de mantenimiento, se repite cada 3 meses"> (mantenimiento cada 3 meses)</span>' : '';
-      html += `<div class="repaso-row ${r.hecho?'is-hecho':''}"><div><b>T${tema.numero}</b> ${tema.titulo.slice(0,48)} — ${label} ${r.hecho?'✓':''}${extra}</div><button class="btn btn--small" data-toggle-repaso="${tema.id}:${rid}">${r.hecho?'Deshacer':'Hecho'}</button></div>`;
+      if (r.hecho) {
+        html += `<div class="repaso-row is-hecho"><div style="flex:1"><b>T${tema.numero}</b> ${tema.titulo.slice(0,48)} — ${label} ✓${extra} <span class="muted small">hecho ${formatFecha(r.hecho)}</span></div><div style="display:flex; gap:6px; align-items:center"><input type="date" data-agenda-repaso-fecha="${tema.id}:${rid}" value="${toDateValue(r.hecho)}" class="input input--small" style="max-width:140px" title="Día en que hiciste el repaso"><button class="btn btn--small" data-toggle-repaso="${tema.id}:${rid}">Deshacer</button></div></div>`;
+      } else {
+        html += `<div class="repaso-row"><div><b>T${tema.numero}</b> ${tema.titulo.slice(0,48)} — ${label}${extra}</div><button class="btn btn--small" data-toggle-repaso="${tema.id}:${rid}">Hecho</button></div>`;
+      }
     }
   } else {
     html += `<p class="muted small">Sin repasos este día.</p>`;
   }
 
-  // notas
-  const notas = (fichero.notas||[]).filter(n=> n.vinculo?.valor?.slice(0,10)===iso || n.vinculo?.tipo==='semana');
+  // notas — filtrado correcto por día o semana
+  const notas = (fichero.notas||[]).filter(n=>{
+    if (!n.vinculo?.valor) return false;
+    if (n.vinculo.tipo==='dia') return n.vinculo.valor.slice(0,10)===iso;
+    if (n.vinculo.tipo==='semana') return sameWeek(n.vinculo.valor, iso);
+    return false;
+  });
   if (notas.length) {
     html += `<div class="muted small" style="margin:10px 0 6px">Notas vinculadas</div>`;
     for (const n of notas) html += `<div class="note-sticky" style="background:${n.color}; min-height:auto; padding:10px; margin-bottom:6px"><div class="note-sticky__text" style="font-size:13px">${n.texto}</div></div>`;
@@ -776,6 +815,15 @@ function renderAgenda(iso) {
     btn.addEventListener('click', ()=>{
       const [temaId, rid] = btn.dataset.toggleRepaso.split(':');
       store.toggleRepaso(temaId, rid);
+      renderCalendario();
+    });
+  });
+  $$('[data-agenda-repaso-fecha]', $('#agendaContent')).forEach(inp=>{
+    inp.addEventListener('change', ()=>{
+      const [temaId, rid] = inp.dataset.agendaRepasoFecha.split(':');
+      const val = inp.value;
+      if (!val) store.setRepasoHecho(temaId, rid, null);
+      else store.setRepasoHecho(temaId, rid, val);
       renderCalendario();
     });
   });
@@ -852,24 +900,40 @@ function renderNotas() {
   if (!fichero) { $('#notasGrid').innerHTML='<p class="muted">Sin fichero</p>'; return; }
   const filtroFecha = $('#filtroNotaFecha').value;
   let notas = [...(fichero.notas||[])];
-  if (filtroFecha) notas = notas.filter(n=> n.vinculo?.valor?.slice(0,10)===filtroFecha);
+  if (filtroFecha) notas = notas.filter(n=>{
+    if (!n.vinculo?.valor) return false;
+    if (n.vinculo.tipo==='dia') return n.vinculo.valor.slice(0,10)===filtroFecha;
+    if (n.vinculo.tipo==='semana') return sameWeek(n.vinculo.valor, filtroFecha);
+    return false;
+  });
 
   if (!notas.length) {
     $('#notasGrid').innerHTML = `<p class="muted" style="grid-column:1/-1; text-align:center; padding:40px">Sin notas. Crea una con “+ Nueva nota”. Puedes vincularla a un día o semana y elegir color pastel o custom.</p>`;
     return;
   }
-  $('#notasGrid').innerHTML = notas.map(n=> `
+  $('#notasGrid').innerHTML = notas.map(n=> {
+    let vinculoLabel = 'Sin vínculo';
+    if (n.vinculo?.tipo && n.vinculo.tipo!=='ninguno' && n.vinculo.valor) {
+      if (n.vinculo.tipo==='semana') {
+        const monday = getMondayISO(n.vinculo.valor);
+        vinculoLabel = `📅 semana del ${formatFecha(monday || n.vinculo.valor)}`;
+      } else {
+        vinculoLabel = `📅 ${n.vinculo.tipo}: ${formatFecha(n.vinculo.valor)}`;
+      }
+    }
+    return `
     <div class="note-sticky" style="background:${n.color}">
       <div class="note-sticky__text">${n.texto.replace(/</g,'&lt;')}</div>
       <div class="note-sticky__meta">
-        ${n.vinculo?.tipo!=='ninguno' ? `📅 ${n.vinculo?.tipo}: ${formatFecha(n.vinculo?.valor)}` : 'Sin vínculo'}
+        ${vinculoLabel}
       </div>
       <div class="note-sticky__actions">
         <button class="btn btn--small" data-edit-nota="${n.id}">Editar</button>
         <button class="btn btn--small btn--ghost" data-del-nota="${n.id}">Borrar</button>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 
   $$('[data-del-nota]').forEach(btn=>{
     btn.addEventListener('click', ()=> {
@@ -1321,7 +1385,7 @@ async function init() {
   $('#filtroNotaFecha').addEventListener('change', ()=> renderNotas());
   $('#btnLimpiarFiltroNota').addEventListener('click', ()=> { $('#filtroNotaFecha').value=''; renderNotas(); });
 
-  // dialogo estado fecha/hora
+  // dialogo estado fecha (solo día)
   $('#btnCancelarEstadoFecha')?.addEventListener('click', ()=> {
     closeEstadoFechaDialog();
     store.notify(); // restaura select si se canceló
@@ -1357,7 +1421,7 @@ async function init() {
     const { temaId, nuevoEstado } = estadoFechaPending;
     const val = $('#estadoFechaInput').value;
     if (!temaId || !nuevoEstado) return;
-    if (!val) { toast('Selecciona fecha y hora'); return; }
+    if (!val) { toast('Selecciona fecha'); return; }
     store.setTemaEstado(temaId, nuevoEstado, val);
     toast(`${etiquetaEstado(nuevoEstado)} asignado a ${formatFecha(val)}`);
     closeEstadoFechaDialog();

@@ -119,7 +119,7 @@ export function intervaloRecurrenciaDias(repaso) {
  * @returns {Array} [{ n, previsto: "YYYY-MM-DD", previstoHabil: "YYYY-MM-DD", desplazado }]
  */
 export function generarRecurrencias(fechaMemorizadoISO, repaso, calendarioOpts = {}, { maxOcurrencias = 48 } = {}) {
-  const base = new Date(fechaMemorizadoISO);
+  const base = parseISODate(fechaMemorizadoISO.slice(0,10));
   if (Number.isNaN(base.getTime())) return [];
   const offsetDias = parseOffsetDias(repaso.offset);
   if (offsetDias == null) return [];
@@ -136,21 +136,19 @@ export function generarRecurrencias(fechaMemorizadoISO, repaso, calendarioOpts =
       const soloFecha = new Date(previsto.getFullYear(), previsto.getMonth(), previsto.getDate());
       if (!esHabil(soloFecha, calendarioOpts)) {
         const hab = siguienteHabil(soloFecha, calendarioOpts);
-        hab.setHours(previsto.getHours(), previsto.getMinutes(), previsto.getSeconds(), 0);
         previstoHabil = hab;
       }
     }
-    // Para 10m guardar ISO con hora, para resto solo fecha
-    const es10mId = repaso.id === 'r10m';
-    const previstoStr = es10mId ? previsto.toISOString() : toISODate(previsto);
-    const habilStr = es10mId ? previstoHabil.toISOString() : toISODate(previstoHabil);
+    // Solo fecha (sin hora) para todos los repasos — usuario pidió solo día
+    const previstoStr = toISODate(previsto);
+    const habilStr = toISODate(previstoHabil);
     result.push({
       n,
       previsto: previstoStr,
       previstoHabil: habilStr,
-      previstoHabilISO: habilStr.slice(0,10),
-      previstoISO: previstoStr.slice(0,10),
-      desplazado: previstoStr.slice(0,10) !== habilStr.slice(0,10)
+      previstoHabilISO: habilStr,
+      previstoISO: previstoStr,
+      desplazado: previstoStr !== habilStr
     });
   }
   return result;
@@ -195,13 +193,14 @@ export function proximasOcurrencias(fechaMemorizadoISO, repaso, calendarioOpts, 
 
 /**
  * Calcula fechas de repasos tras memorizar un tema
- * @param {string} fechaMemorizadoISO - YYYY-MM-DD o ISO datetime para 10m
+ * @param {string} fechaMemorizadoISO - YYYY-MM-DD (solo día)
  * @param {Array} repasosConfig - [{id, etiqueta, offset}]
  * @param {Object} calendarioOpts - para siguienteHabil
  * @returns {Object} { rId: { previsto: string, previstoHabil: string } }
  */
 export function calcularRepasos(fechaMemorizadoISO, repasosConfig, calendarioOpts) {
-  const base = new Date(fechaMemorizadoISO);
+  const base = parseISODate(fechaMemorizadoISO.slice(0,10));
+  if (Number.isNaN(base.getTime())) return {};
   const result = {};
 
   for (const r of repasosConfig) {
@@ -226,29 +225,18 @@ export function calcularRepasos(fechaMemorizadoISO, repasosConfig, calendarioOpt
     // Validado §12.2: R10m (10m) nunca desplaza
     const es10m = r.id === 'r10m' || offset === '10m';
     if (!es10m) {
-      // solo desplaza si es fecha (no datetime intradía? desplazamos igualmente al día siguiente hábil)
-      // Si previsto es mismo día pero cae en no hábil, mover al siguiente hábil manteniendo hora
       const soloFecha = new Date(previsto.getFullYear(), previsto.getMonth(), previsto.getDate());
       if (!esHabil(soloFecha, calendarioOpts)) {
         const hab = siguienteHabil(soloFecha, calendarioOpts);
-        // mantener hora original
-        hab.setHours(previsto.getHours(), previsto.getMinutes(), previsto.getSeconds(), 0);
         previstoHabil = hab;
       }
     }
 
-    // Guardar como ISO: para 10m con hora, sino solo fecha
-    if (r.id === 'r10m') {
-      result[r.id] = {
-        previsto: previsto.toISOString(),
-        previstoHabil: previstoHabil.toISOString()
-      };
-    } else {
-      result[r.id] = {
-        previsto: toISODate(previsto),
-        previstoHabil: toISODate(previstoHabil)
-      };
-    }
+    // Solo fecha (YYYY-MM-DD) para todos — sin hora, pedido usuario
+    result[r.id] = {
+      previsto: toISODate(previsto),
+      previstoHabil: toISODate(previstoHabil)
+    };
   }
   return result;
 }
@@ -278,4 +266,28 @@ export function generarMes(year, month, opts = {}) {
 
 export function hoyISO() {
   return toISODate(new Date());
+}
+
+export function getMondayISO(iso) {
+  if (!iso) return null;
+  const d = parseISODate(iso.slice(0,10));
+  if (Number.isNaN(d.getTime())) return null;
+  const day = d.getDay(); // 0 dom .. 6 sáb
+  const diff = (day + 6) % 7; // días desde lunes
+  const monday = addDays(d, -diff);
+  return toISODate(monday);
+}
+
+export function sameWeek(isoA, isoB) {
+  if (!isoA || !isoB) return false;
+  const mA = getMondayISO(isoA);
+  const mB = getMondayISO(isoB);
+  return !!mA && mA === mB;
+}
+
+export function getWeekRangeISO(iso) {
+  const monday = getMondayISO(iso);
+  if (!monday) return null;
+  const sunday = toISODate(addDays(parseISODate(monday), 6));
+  return { monday, sunday };
 }

@@ -133,12 +133,12 @@ class Store {
   }
 
   /**
-   * Asigna un nuevo estado con fecha/hora personalizable.
-   * @param {string} temaId
-   * @param {string} nuevoEstado
-   * @param {string | null} fechaISO - opcional, valor de datetime-local (YYYY-MM-DD o YYYY-MM-DDTHH:mm) o ISO string. Si null usa hoy.
-   * Si nuevoEstado es 'no-iniciado' se limpian todas las fechas y repasos (desasignar).
-   */
+    * Asigna un nuevo estado con fecha personalizable (solo día).
+    * @param {string} temaId
+    * @param {string} nuevoEstado
+    * @param {string | null} fechaISO - opcional, valor YYYY-MM-DD (solo día) o ISO string. Si null usa hoy.
+    * Si nuevoEstado es 'no-iniciado' se limpian todas las fechas y repasos (desasignar).
+    */
   setTemaEstado(temaId, nuevoEstado, fechaISO = null) {
     const prog = this.ensureTema(temaId);
     // Caso especial: desasignar totalmente -> no-iniciado limpia todo
@@ -163,10 +163,9 @@ class Store {
     if (nuevoEstado === 'abandonado') prog.abandonado = true;
     else if (prog.abandonado && nuevoEstado !== 'abandonado') prog.abandonado = false;
 
-    // auto-fechar fases con fecha personalizada
-    // si fechaISO es string datetime-local, usarla tal cual; si es null usar hoy
+    // auto-fechar fases con fecha personalizada (solo día YYYY-MM-DD)
     const usarFecha = (clave) => {
-      if (fechaISO && fechaISO !== '__CLEAR__') return fechaISO;
+      if (fechaISO && fechaISO !== '__CLEAR__') return fechaISO.slice(0,10);
       return toISODate(new Date());
     };
     if (nuevoEstado === 'empezado') {
@@ -205,15 +204,15 @@ class Store {
   }
 
   /**
-   * Establece una fecha concreta para una fase (para edición directa con día/hora).
-   * @param {string} temaId
-   * @param {string} clave - 'empezado' | 'esquematizado' | 'memorizacionInicio' | 'memorizado'
-   * @param {string} isoString - valor datetime-local (YYYY-MM-DD o YYYY-MM-DDTHH:mm) o ISO
-   */
+    * Establece una fecha concreta para una fase (para edición directa con día).
+    * @param {string} temaId
+    * @param {string} clave - 'empezado' | 'esquematizado' | 'memorizacionInicio' | 'memorizado'
+    * @param {string} isoString - valor YYYY-MM-DD (solo día) o ISO
+    */
   setFecha(temaId, clave, isoString) {
     const prog = this.ensureTema(temaId);
     if (!['empezado','esquematizado','memorizacionInicio','memorizado'].includes(clave)) return;
-    prog.fechas[clave] = isoString;
+    prog.fechas[clave] = isoString.slice(0,10);
     // si es memorizado, regenerar repasos con nueva fecha
     if (clave === 'memorizado') {
       this.generarRepasos(temaId, isoString);
@@ -338,24 +337,35 @@ class Store {
     const calculados = calcularRepasos(fechaMemorizadoISO, plantilla.metodoTrabajo.repasos, { festivosSet, recurrent });
     prog.repasos = {};
     for (const [k, v] of Object.entries(calculados)) {
-      // Usar previstoHabil como fecha visible, pero guardar ambos
-      const es10m = k === 'r10m';
+      // Solo fecha YYYY-MM-DD para todos (sin hora)
+      const previstoDate = (v.previsto || '').slice(0,10);
+      const previstoHabilDate = (v.previstoHabil || '').slice(0,10);
       prog.repasos[k] = {
-        previsto: es10m ? v.previsto : v.previstoHabil,
-        previstoHabil: v.previstoHabil,
-        previstoOriginal: v.previsto,
+        previsto: previstoHabilDate,
+        previstoHabil: previstoHabilDate,
+        previstoOriginal: previstoDate,
         hecho: null
       };
-      // Para los que desplazan, previsto = previstoHabil
-      if (!es10m) prog.repasos[k].previsto = v.previstoHabil;
     }
-    // Si la fecha memorizado es hoy con hora, para 10m usar datetime; para resto solo fecha
   }
 
   toggleRepaso(temaId, repasoId) {
     const prog = this.ensureTema(temaId);
     if (!prog.repasos?.[repasoId]) return;
-    prog.repasos[repasoId].hecho = prog.repasos[repasoId].hecho ? null : toISODate(new Date());
+    const nuevo = prog.repasos[repasoId].hecho ? null : toISODate(new Date());
+    this.setRepasoHecho(temaId, repasoId, nuevo);
+  }
+
+  /**
+   * Establece (o limpia) la fecha de hecho de un repaso. Solo día YYYY-MM-DD.
+   * @param {string} temaId
+   * @param {string} repasoId
+   * @param {string|null} fechaISO - YYYY-MM-DD o null para desmarcar
+   */
+  setRepasoHecho(temaId, repasoId, fechaISO) {
+    const prog = this.ensureTema(temaId);
+    if (!prog.repasos?.[repasoId]) return;
+    prog.repasos[repasoId].hecho = fechaISO ? fechaISO.slice(0,10) : null;
     // si todos hasta r1m hechos, marcar completado
     const necesarios = ['r10m','r1d','r1s','r1m'];
     const todosHechos = necesarios.every(id => prog.repasos[id]?.hecho);

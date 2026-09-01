@@ -245,12 +245,12 @@
       </form>
     </dialog>
 
-    <!-- Dialog seleccionar fecha/hora de estado -->
+    <!-- Dialog seleccionar fecha de estado (solo día) -->
     <dialog id="dialogEstadoFecha" class="dialog">
       <form method="dialog" id="formEstadoFecha" class="dialog__form">
         <h3 id="estadoFechaTitle">Asignar estado</h3>
         <p class="muted small" id="estadoFechaDesc"></p>
-        <label class="field"><span class="field__label">Fecha y hora</span><input type="datetime-local" id="estadoFechaInput" class="input" required></label>
+        <label class="field"><span class="field__label">Fecha (solo día)</span><input type="date" id="estadoFechaInput" class="input" required></label>
         <menu class="dialog__actions">
           <button type="button" class="btn btn--ghost" id="btnCancelarEstadoFecha">Cancelar</button>
           <button type="submit" class="btn btn--primary" id="btnConfirmarEstadoFecha">Confirmar</button>
