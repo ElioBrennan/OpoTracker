@@ -3,7 +3,7 @@
  * Persiste en localStorage y sincroniza con fichero externo (descarga / File System Access)
  */
 import { progresoTema, progresoGlobal } from '../domain/progress.js';
-import { toISODate, esHabil, siguienteHabil, calcularRepasos } from '../domain/calendar.js';
+import { toISODate, esHabil, siguienteHabil, calcularRepasos, esRepasoRecurrente, generarRecurrenciasEncadenadas, repasoKey, parseRepasoKey } from '../domain/calendar.js';
 
 const STORAGE_KEY = 'opotracker_state_v1';
 const LS_PLANTILLA = 'opotracker_plantilla';
@@ -325,6 +325,112 @@ class Store {
     this.notify();
   }
 
+  // --- Helpers repasos encadenados (r3m) ---
+  _getCalendarioOpts() {
+    const festivosSet = new Set([
+      ...(this.state.fichero?.calendario?.diasNoHabiles || []),
+      ...(this.state.fichero?.calendario?.excepciones || []).filter(e => !e.habil).map(e => e.fecha)
+    ]);
+    const recurrent = this.state.plantilla?.maestros?.diasNoHabilesRecurrentes || { sabado: true, domingo: true };
+    return { festivosSet, recurrent };
+  }
+
+  _repasoKey(repasoId, n) {
+    return repasoKey(repasoId, n);
+  }
+
+  _getHechoFn(temaId, repasoId) {
+    const prog = this.state.fichero?.temas?.[temaId];
+    if (!prog) return () => null;
+    return (n) => {
+      const key = this._repasoKey(repasoId, n);
+      return prog.repasos?.[key]?.hecho || null;
+    };
+  }
+
+  /**
+   * Devuelve la cadena encadenada de un repaso recurrente para un tema.
+   * Cada ocurrencia a partir de la segunda se calcula a partir del hecho real.
+   * @param {string} temaId
+   * @param {string} repasoId - id base (ej. 'r3m')
+   * @param {number} max - cuántas ocurrencias generar
+   * @returns {Array} cadena de ocurrencias { n, key, previsto, previstoHabil, desplazado, hecho }
+   */
+  getCadenaRepasos(temaId, repasoId, max = 24) {
+    const prog = this.state.fichero?.temas?.[temaId];
+    const plantilla = this.state.plantilla;
+    if (!prog?.fechas?.memorizado || !plantilla) return [];
+    const repasoCfg = plantilla.metodoTrabajo.repasos.find(r => r.id === repasoId);
+    if (!repasoCfg || !esRepasoRecurrente(repasoCfg)) return [];
+    const calendarioOpts = this._getCalendarioOpts();
+    const getHecho = this._getHechoFn(temaId, repasoId);
+    const cadena = generarRecurrenciasEncadenadas(prog.fechas.memorizado, repasoCfg, getHecho, calendarioOpts, { maxOcurrencias: max });
+    // Para ocurrencias ya hechas, preservar previsión histórica almacenada (no recalcular)
+    for (const occ of cadena) {
+      const stored = prog.repasos?.[occ.key];
+      if (stored?.hecho && stored.previstoHabil) {
+        occ.previsto = stored.previstoOriginal || stored.previsto;
+        occ.previstoHabil = stored.previstoHabil;
+        occ.desplazado = occ.previsto !== occ.previstoHabil;
+        occ.hecho = stored.hecho;
+      }
+    }
+    return cadena;
+  }
+
+  /**
+   * Sincroniza las previsiones almacenadas de la cadena con el cálculo encadenado.
+   * Actualiza previsto/previstoHabil de las ocurrencias ya materializadas (con hecho o placeholder).
+   */
+   _syncCadenaPrevisiones(temaId, repasoId) {
+    const prog = this.state.fichero?.temas?.[temaId];
+    if (!prog?.fechas?.memorizado) return;
+    const plantilla = this.state.plantilla;
+    const repasoCfg = plantilla?.metodoTrabajo?.repasos?.find(r => r.id === repasoId);
+    if (!repasoCfg || !esRepasoRecurrente(repasoCfg)) return;
+    const cadena = this.getCadenaRepasos(temaId, repasoId, 48);
+    for (const occ of cadena) {
+      const key = occ.key;
+      if (prog.repasos[key]) {
+        // si ya está hecho, preservar su previsión histórica (no sobrescribir)
+        if (prog.repasos[key].hecho) continue;
+        prog.repasos[key].previsto = occ.previstoHabil;
+        prog.repasos[key].previstoHabil = occ.previstoHabil;
+        prog.repasos[key].previstoOriginal = occ.previsto;
+      }
+    }
+  }
+
+  _resyncAllCadenas() {
+    if (!this.state.plantilla || !this.state.fichero) return;
+    for (const tid of Object.keys(this.state.fichero.temas)) {
+      for (const rc of this.state.plantilla.metodoTrabajo.repasos) {
+        if (esRepasoRecurrente(rc)) {
+          this._syncCadenaPrevisiones(tid, rc.id);
+        }
+      }
+    }
+  }
+
+  /**
+   * Asegura que existe entrada para una ocurrencia de la cadena (crea placeholder si hace falta).
+   */
+  _ensureCadenaEntry(temaId, repasoId, n) {
+    const prog = this.ensureTema(temaId);
+    const key = this._repasoKey(repasoId, n);
+    if (prog.repasos[key]) return prog.repasos[key];
+    const cadena = this.getCadenaRepasos(temaId, repasoId, n + 1);
+    const occ = cadena.find(o => o.n === n);
+    if (!occ) return null;
+    prog.repasos[key] = {
+      previsto: occ.previstoHabil,
+      previstoHabil: occ.previstoHabil,
+      previstoOriginal: occ.previsto,
+      hecho: occ.hecho || null
+    };
+    return prog.repasos[key];
+  }
+
   generarRepasos(temaId, fechaMemorizadoISO) {
     const prog = this.ensureTema(temaId);
     const plantilla = this.state.plantilla;
@@ -351,6 +457,17 @@ class Store {
 
   toggleRepaso(temaId, repasoId) {
     const prog = this.ensureTema(temaId);
+    // si es cadena y aún no existe entry, crearla
+    if (!prog.repasos?.[repasoId]) {
+      const { base, n } = parseRepasoKey(repasoId);
+      const plantilla = this.state.plantilla;
+      const cfg = plantilla?.metodoTrabajo?.repasos?.find(r => r.id === base);
+      if (cfg && esRepasoRecurrente(cfg)) {
+        this._ensureCadenaEntry(temaId, base, n);
+      } else {
+        return;
+      }
+    }
     if (!prog.repasos?.[repasoId]) return;
     const nuevo = prog.repasos[repasoId].hecho ? null : toISODate(new Date());
     this.setRepasoHecho(temaId, repasoId, nuevo);
@@ -358,14 +475,27 @@ class Store {
 
   /**
    * Establece (o limpia) la fecha de hecho de un repaso. Solo día YYYY-MM-DD.
+   * Soporta claves encadenadas r3m, r3m_2, r3m_3...
    * @param {string} temaId
    * @param {string} repasoId
    * @param {string|null} fechaISO - YYYY-MM-DD o null para desmarcar
    */
   setRepasoHecho(temaId, repasoId, fechaISO) {
     const prog = this.ensureTema(temaId);
+    const { base, n } = parseRepasoKey(repasoId);
+    const plantilla = this.state.plantilla;
+    const repasoCfgBase = plantilla?.metodoTrabajo?.repasos?.find(r => r.id === base) || plantilla?.metodoTrabajo?.repasos?.find(r => r.id === repasoId);
+    const esCadena = repasoCfgBase && esRepasoRecurrente(repasoCfgBase);
+    // Si es cadena y no existe entry, crear placeholder para ese n
+    if (esCadena && !prog.repasos?.[repasoId]) {
+      this._ensureCadenaEntry(temaId, base, n);
+    }
     if (!prog.repasos?.[repasoId]) return;
     prog.repasos[repasoId].hecho = fechaISO ? fechaISO.slice(0,10) : null;
+    // si es cadena, sincronizar previsiones siguientes
+    if (esCadena) {
+      this._syncCadenaPrevisiones(temaId, base);
+    }
     // si todos hasta r1m hechos, marcar completado
     const necesarios = ['r10m','r1d','r1s','r1m'];
     const todosHechos = necesarios.every(id => prog.repasos[id]?.hecho);
@@ -426,6 +556,7 @@ class Store {
   // --- Calendario maestros ---
   setDiasNoHabiles(lista) {
     this.state.fichero.calendario.diasNoHabiles = [...lista];
+    this._resyncAllCadenas();
     this.state.fichero.meta.actualizado = new Date().toISOString();
     this.state.dirty = true;
     this._guardarEnLocalStorage();
@@ -433,6 +564,7 @@ class Store {
   }
   addExcepcion(exc) {
     this.state.fichero.calendario.excepciones.push(exc);
+    this._resyncAllCadenas();
     this.state.fichero.meta.actualizado = new Date().toISOString();
     this.state.dirty = true;
     this._guardarEnLocalStorage();
@@ -440,6 +572,7 @@ class Store {
   }
   removeExcepcion(fecha) {
     this.state.fichero.calendario.excepciones = this.state.fichero.calendario.excepciones.filter(e => e.fecha !== fecha);
+    this._resyncAllCadenas();
     this.state.fichero.meta.actualizado = new Date().toISOString();
     this.state.dirty = true;
     this._guardarEnLocalStorage();

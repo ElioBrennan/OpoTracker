@@ -1,6 +1,6 @@
 import { store } from './storage/store.js';
 import { cargarPlantilla, validarPlantilla } from './templates/loader.js';
-import { toISODate, parseISODate, addDays, generarMes, esHabil, hoyISO, esRepasoRecurrente, ocurrenciasEnMes, proximasOcurrencias, generarRecurrencias, getMondayISO, sameWeek } from './domain/calendar.js';
+import { toISODate, parseISODate, addDays, generarMes, esHabil, hoyISO, esRepasoRecurrente, ocurrenciasEnMes, proximasOcurrencias, generarRecurrencias, generarRecurrenciasEncadenadas, ocurrenciasEnMesEncadenadas, proximasOcurrenciasEncadenadas, repasoKey, parseRepasoKey, getMondayISO, sameWeek } from './domain/calendar.js';
 import { progresoTema, progresoGlobal, etiquetaEstado } from './domain/progress.js';
 import { descargarJSON } from './storage/file.js';
 
@@ -369,36 +369,46 @@ function renderDetail() {
     ]);
     const calendarioOptsDetail = { festivosSet: festivosSetDetail, recurrent: plantilla.maestros.diasNoHabilesRecurrentes || { sabado:true, domingo:true } };
     for (const rc of repasosCfg) {
-      const r = prog.repasos[rc.id];
-      if (!r) continue;
-      const hecho = !!r.hecho;
       const es10m = rc.id==='r10m';
       const esRecurrente = esRepasoRecurrente(rc);
       if (esRecurrente && prog.fechas?.memorizado) {
-        const todas = generarRecurrencias(prog.fechas.memorizado, rc, calendarioOptsDetail, { maxOcurrencias: 8 });
-        const proximas = proximasOcurrencias(prog.fechas.memorizado, rc, calendarioOptsDetail, hoyISO(), 4);
-        const previsto = r.previsto || r.previstoHabil;
-        html += `
-        <div class="repaso-row ${hecho?'is-hecho':''}" style="flex-direction:column; align-items:stretch; gap:6px; background:${hecho ? '#F0FDF4' : '#FFFBEB'}; border-color:${hecho ? '#BBF7D5' : '#FFE4A3'}">
-          <div style="display:flex; gap:8px; align-items:center; width:100%; flex-wrap:wrap">
-            <input type="checkbox" ${hecho?'checked':''} data-repaso="${rc.id}">
-            <div style="flex:1; min-width:160px">
-              <div><b>${rc.etiqueta} ↺</b> <span class="badge" style="background:#FFE4A3">Recurrente cada 3 meses</span> ${es10m?'<span class="muted small">(no desplaza)</span>':''}</div>
-              <div class="muted small">Previsto: ${formatFecha(previsto)} ${r.previstoOriginal && r.previstoOriginal!==r.previsto?`· original ${formatFecha(r.previstoOriginal)}`:''} ${hecho?`· hecho ${formatFecha(r.hecho)}`:''}</div>
+        // --- Repasos encadenados: cada 90 días a partir del hecho anterior ---
+        const cadena = store.getCadenaRepasos(temaId, rc.id, 12);
+        if (cadena.length === 0) continue;
+        html += `<div style="margin:8px 0 6px"><b>${rc.etiqueta} ↺ Recurrente cada 3 meses</b> <span class="badge" style="background:#FFE4A3">Encadenado: 2º y siguientes 90 días tras el hecho anterior</span> ${es10m?'<span class="muted small">(no desplaza)</span>':''}<div class="muted small" style="margin-top:4px">Cada repaso se calcula a partir del <b>día en que hiciste el anterior</b>. Si aún no está hecho, se usa su fecha prevista. Marcas cada uno individualmente.</div></div>`;
+        for (const occ of cadena) {
+          const key = occ.key;
+          const hecho = !!occ.hecho;
+          const previsto = occ.previstoHabil;
+          const previstoOriginal = occ.previsto;
+          const desplazado = occ.desplazado;
+          const numLabel = occ.n === 0 ? `1º` : `${occ.n+1}º`;
+          const etiqueta = occ.n === 0 ? `${rc.etiqueta}` : `${rc.etiqueta} · ${numLabel}`;
+          // Resaltar atrasados
+          const hoy = hoyISO();
+          const atrasado = !hecho && previsto < hoy;
+          html += `
+          <div class="repaso-row ${hecho?'is-hecho':''}" style="${atrasado ? 'border-color:#FCA5A5; background:#FEF2F2' : (hecho ? 'background:#F0FDF4; border-color:#BBF7D5' : 'background:#FFFBEB; border-color:#FFE4A3')}">
+            <div class="repaso-row__left" style="flex:1">
+              <input type="checkbox" ${hecho?'checked':''} data-repaso="${key}">
+              <div>
+                <div><b>${etiqueta} ↺</b> <span class="muted small">${occ.n===0 ? '90 días tras memorizado' : '90 días tras anterior hecho/previsto'}</span> ${atrasado ? '<span class="badge" style="background:#FCA5A5; color:white">Atrasado</span>' : ''}</div>
+                <div class="muted small">Previsto: ${formatFecha(previsto)} ${desplazado?`<span class="muted small">(desplazado a hábil, original ${formatFecha(previstoOriginal)})</span>`:''} ${hecho?`· hecho ${formatFecha(occ.hecho)}`:''}</div>
+              </div>
             </div>
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap">
-              ${hecho ? `<input type="date" class="input input--small" style="max-width:150px" data-repaso-fecha="${rc.id}" value="${toDateValue(r.hecho)}" title="Día en que hiciste el repaso (editable)">` : ''}
-              ${hecho ? `<button class="btn btn--small btn--ghost" data-clear-repaso="${rc.id}" title="Quitar fecha de hecho">✕</button>` : ''}
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap">
+              ${hecho ? `<input type="date" class="input input--small" style="max-width:150px" data-repaso-fecha="${key}" value="${toDateValue(occ.hecho)}" title="Día en que hiciste el repaso (editable)">` : ''}
+              ${hecho ? `<button class="btn btn--small btn--ghost" data-clear-repaso="${key}" title="Quitar fecha de hecho">✕</button>` : ''}
               <span class="badge">${hecho?'✓ Hecho':'Pendiente'}</span>
             </div>
-          </div>
-          <div class="muted small" style="padding:6px 8px; background:white; border-radius:6px; border:1px dashed var(--border)">
-            <b>Se repite cada 3 meses (90 días)</b> — se ve en el calendario todas las veces que pasen 3 meses, no solo una.<br>
-            ${proximas.length ? `Próximas: ${proximas.map(o=> formatFecha(o.previstoHabil.slice(0,10)) + (o.desplazado ? ' <span class="muted small">(desplazado a hábil)</span>' : '')).join(' · ')}` : `Próximas 3: ${todas.slice(0,3).map(o=> formatFecha(o.previstoHabil)).join(' · ')}`}
-            ${todas.length>4 ? `<br><span class="muted small">+ ${todas.length-4} más generadas (hasta ~2 años). Cambia la fecha de memorizado para recalcular.</span>` : ''}
-          </div>
-        </div>`;
+          </div>`;
+        }
+        // Nota al pie para recurrente
+        html += `<div class="muted small" style="padding:6px 8px; background:white; border-radius:6px; border:1px dashed var(--border); margin-top:4px">Mostrando ${cadena.length} siguientes. A partir del 2º, cada fecha es <b>90 días después del hecho anterior</b> (o su previsto si aún no está hecho), desplazada a día hábil si cae en festivo/fin de semana.</div>`;
       } else {
+        const r = prog.repasos[rc.id];
+        if (!r) continue;
+        const hecho = !!r.hecho;
         const previsto = r.previsto || r.previstoHabil;
         html += `
         <div class="repaso-row ${hecho?'is-hecho':''}">
@@ -645,8 +655,9 @@ function renderCalendario() {
     const prog = fichero.temas[tema.id];
     if (!prog?.repasos) continue;
     for (const [rid, r] of Object.entries(prog.repasos)) {
-      const cfg = repasoCfgMap.get(rid);
-      if (cfg && esRepasoRecurrente(cfg)) continue; // r3m y recurrentes se expanden luego
+      const { base } = parseRepasoKey(rid);
+      const cfg = repasoCfgMap.get(base) || repasoCfgMap.get(rid);
+      if (cfg && esRepasoRecurrente(cfg)) continue; // r3m y cadena r3m_2, etc. se expanden luego
       if (r.hecho) continue; // solo pendientes
       const iso = (r.previsto || r.previstoHabil || '').slice(0,10);
       if (!iso) continue;
@@ -654,21 +665,23 @@ function renderCalendario() {
       repasosPorDia.get(iso).push({ tema, rid, recurrente: false });
     }
   }
-  // 2) Repasos recurrentes — "3m" es cada 3 meses, no solo una vez
-  // Se generan desde fechaMemorizado + offset y se repiten cada intervalo (90d) con desplazamiento a hábil.
+  // 2) Repasos recurrentes — "3m" encadenado: cada 90 días a partir del hecho anterior
   for (const tema of plantilla.temas) {
     const prog = fichero.temas[tema.id];
     if (!prog?.fechas?.memorizado) continue;
     if (prog.abandonado) continue;
     for (const cfg of plantilla.metodoTrabajo.repasos) {
       if (!esRepasoRecurrente(cfg)) continue;
-      const occs = ocurrenciasEnMes(prog.fechas.memorizado, cfg, calendarioOpts, year, month);
+      const getHecho = (n) => {
+        const key = repasoKey(cfg.id, n);
+        return prog.repasos?.[key]?.hecho || null;
+      };
+      const occs = ocurrenciasEnMesEncadenadas(prog.fechas.memorizado, cfg, getHecho, calendarioOpts, year, month);
       for (const o of occs) {
+        if (o.hecho) continue; // solo pendientes en calendario
         const iso = o.previstoHabil.slice(0,10);
-        // Para recurrentes no filtramos por hecho: deben verse todas las repeticiones futuras
-        // aunque la primera ya esté marcada como hecha, las siguientes n>0 deben seguir apareciendo.
         if (!repasosPorDia.has(iso)) repasosPorDia.set(iso, []);
-        repasosPorDia.get(iso).push({ tema, rid: cfg.id, recurrente: true, n: o.n, ocurrencia: o });
+        repasosPorDia.get(iso).push({ tema, rid: o.key, recurrente: true, n: o.n, ocurrencia: o });
       }
     }
   }
@@ -747,21 +760,28 @@ function renderAgenda(iso) {
     // repasos no recurrentes
     if (prog.repasos) {
       for (const [rid, r] of Object.entries(prog.repasos)) {
-        const cfg = repasoCfgMapAgenda.get(rid);
-        if (cfg && esRepasoRecurrente(cfg)) continue; // se maneja como recurrente
+        const { base } = parseRepasoKey(rid);
+        const cfg = repasoCfgMapAgenda.get(base) || repasoCfgMapAgenda.get(rid);
+        if (cfg && esRepasoRecurrente(cfg)) continue; // se maneja como cadena encadenada
         const previsto = (r.previsto || r.previstoHabil || '').slice(0,10);
         if (previsto===iso) repasosHoy.push({ tema, rid, r, prog, recurrente:false });
       }
     }
-    // repasos recurrentes (r3m cada 3 meses)
+    // repasos recurrentes encadenados (r3m cada 90 días a partir del hecho anterior)
     if (prog.fechas?.memorizado && !prog.abandonado) {
       for (const cfg of plantilla.metodoTrabajo.repasos) {
         if (!esRepasoRecurrente(cfg)) continue;
-        const occs = generarRecurrencias(prog.fechas.memorizado, cfg, calendarioOptsAgenda, { maxOcurrencias: 36 });
+        const getHecho = (n) => {
+          const key = repasoKey(cfg.id, n);
+          return prog.repasos?.[key]?.hecho || null;
+        };
+        const occs = generarRecurrenciasEncadenadas(prog.fechas.memorizado, cfg, getHecho, calendarioOptsAgenda, { maxOcurrencias: 36 });
         for (const o of occs) {
           if (o.previstoHabil.slice(0,10) === iso) {
-            const r = prog.repasos?.[cfg.id] || { previsto: o.previsto, previstoHabil: o.previstoHabil, hecho: null };
-            repasosHoy.push({ tema, rid: cfg.id, r, prog, recurrente:true, n: o.n, ocurrencia: o });
+            const r = prog.repasos?.[o.key] || { previsto: o.previsto, previstoHabil: o.previstoHabil, hecho: o.hecho };
+            // sincroniza hecho de la ocurrencia
+            r.hecho = o.hecho;
+            repasosHoy.push({ tema, rid: o.key, r, prog, recurrente:true, n: o.n, ocurrencia: o });
             break; // una ocurrencia por tema/cfg por día
           }
         }
@@ -848,7 +868,8 @@ function renderProximosRepasos() {
     // repasos no recurrentes
     if (prog.repasos) {
       for (const [rid, r] of Object.entries(prog.repasos)) {
-        const cfg = repasoCfgMap.get(rid);
+        const { base } = parseRepasoKey(rid);
+        const cfg = repasoCfgMap.get(base) || repasoCfgMap.get(rid);
         if (cfg && esRepasoRecurrente(cfg)) continue;
         if (r.hecho) continue;
         const fecha = r.previsto || r.previstoHabil;
@@ -860,13 +881,18 @@ function renderProximosRepasos() {
         todos.push({ tema, rid, fecha: iso, raw: r, recurrente:false });
       }
     }
-    // repasos recurrentes — próximas ocurrencias cada 3 meses (solo la siguiente por tema para no saturar la lista)
+    // repasos recurrentes encadenados — próximas ocurrencias cada 90 días a partir del hecho anterior
     if (prog.fechas?.memorizado) {
       for (const cfg of plantilla.metodoTrabajo.repasos) {
         if (!esRepasoRecurrente(cfg)) continue;
-        const prox = proximasOcurrencias(prog.fechas.memorizado, cfg, calendarioOpts, hoy, 1);
+        const getHecho = (n) => {
+          const key = repasoKey(cfg.id, n);
+          return prog.repasos?.[key]?.hecho || null;
+        };
+        const prox = proximasOcurrenciasEncadenadas(prog.fechas.memorizado, cfg, getHecho, calendarioOpts, hoy, 1);
         for (const o of prox) {
-          todos.push({ tema, rid: cfg.id, fecha: o.previstoHabil.slice(0,10), raw: prog.repasos?.[cfg.id] || { hecho:null }, recurrente:true, n: o.n, ocurrencia: o });
+          if (o.hecho) continue; // ya hecho, no listar
+          todos.push({ tema, rid: o.key, fecha: o.previstoHabil.slice(0,10), raw: prog.repasos?.[o.key] || { hecho:null }, recurrente:true, n: o.n, ocurrencia: o });
         }
       }
     }

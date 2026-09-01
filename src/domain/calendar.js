@@ -191,6 +191,115 @@ export function proximasOcurrencias(fechaMemorizadoISO, repaso, calendarioOpts, 
   return filtradas.slice(0, count);
 }
 
+// --- Repasos encadenados (3 meses) ---
+// Cada ocurrencia a partir de la segunda se calcula a partir del hecho real de la anterior.
+// Si la anterior aún no tiene hecho, se usa su previstoHabil como ancla.
+// Esto permite checks individuales por ocurrencia: r3m, r3m_2, r3m_3, ...
+
+/**
+ * Clave almacenada para la ocurrencia n de un repaso recurrente.
+ * n=0 -> "r3m", n=1 -> "r3m_2", n=2 -> "r3m_3", ...
+ */
+export function repasoKey(repasoId, n) {
+  if (n === 0) return repasoId;
+  return `${repasoId}_${n + 1}`;
+}
+
+/**
+ * Parsea una clave de repaso encadenado.
+ * @returns {{base:string, n:number}} n es 0-indexado
+ */
+export function parseRepasoKey(key) {
+  const m = key.match(/^(.+)_(\d+)$/);
+  if (!m) return { base: key, n: 0 };
+  const base = m[1];
+  const num = parseInt(m[2], 10);
+  if (Number.isNaN(num) || num < 2) return { base: key, n: 0 };
+  return { base, n: num - 1 };
+}
+
+/**
+ * Genera N ocurrencias encadenadas de un repaso recurrente.
+ * La ocurrencia 0 es fechaMemorizado + offset.
+ * La ocurrencia n>0 es (hecho de n-1 o previstoHabil de n-1) + intervalo.
+ * Cada prevista se desplaza a siguiente hábil (excepto r10m).
+ * @param {string} fechaMemorizadoISO
+ * @param {Object} repaso - config { id, offset, recurrenteInterval }
+ * @param {(n:number)=>string|null} getHecho - devuelve YYYY-MM-DD o null para n
+ * @param {Object} calendarioOpts - { festivosSet, recurrent }
+ * @param {Object} opts - { maxOcurrencias }
+ * @returns {Array} [{ n, key, previsto, previstoHabil, desplazado, hecho }]
+ */
+export function generarRecurrenciasEncadenadas(fechaMemorizadoISO, repaso, getHecho, calendarioOpts = {}, { maxOcurrencias = 48 } = {}) {
+  const base = parseISODate(fechaMemorizadoISO.slice(0, 10));
+  if (Number.isNaN(base.getTime())) return [];
+  const offsetDias = parseOffsetDias(repaso.offset);
+  if (offsetDias == null) return [];
+  const intervalo = intervaloRecurrenciaDias(repaso);
+  if (intervalo == null || intervalo <= 0) return [];
+
+  const es10m = repaso.id === 'r10m' || repaso.offset === '10m';
+  const result = [];
+  for (let n = 0; n < maxOcurrencias; n++) {
+    let previsto;
+    if (n === 0) {
+      previsto = addDays(base, offsetDias);
+    } else {
+      const prevHechoRaw = getHecho ? getHecho(n - 1) : null;
+      const prevHecho = prevHechoRaw ? prevHechoRaw.slice(0, 10) : null;
+      const anchorISO = prevHecho || result[n - 1].previstoHabil;
+      const anchor = parseISODate(anchorISO);
+      if (Number.isNaN(anchor.getTime())) return result;
+      previsto = addDays(anchor, intervalo);
+    }
+    let previstoHabil = previsto;
+    if (!es10m) {
+      const soloFecha = new Date(previsto.getFullYear(), previsto.getMonth(), previsto.getDate());
+      if (!esHabil(soloFecha, calendarioOpts)) {
+        previstoHabil = siguienteHabil(soloFecha, calendarioOpts);
+      }
+    }
+    const previstoStr = toISODate(previsto);
+    const habilStr = toISODate(previstoHabil);
+    const hechoRaw = getHecho ? getHecho(n) : null;
+    const hecho = hechoRaw ? hechoRaw.slice(0, 10) : null;
+    result.push({
+      n,
+      key: repasoKey(repaso.id, n),
+      previsto: previstoStr,
+      previstoHabil: habilStr,
+      previstoHabilISO: habilStr,
+      previstoISO: previstoStr,
+      desplazado: previstoStr !== habilStr,
+      hecho
+    });
+  }
+  return result;
+}
+
+/**
+ * Ocurrencias encadenadas que caen en un mes concreto.
+ */
+export function ocurrenciasEnMesEncadenadas(fechaMemorizadoISO, repaso, getHecho, calendarioOpts, year, month) {
+  const todas = generarRecurrenciasEncadenadas(fechaMemorizadoISO, repaso, getHecho, calendarioOpts, { maxOcurrencias: 48 });
+  return todas.filter(o => {
+    const iso = o.previstoHabil.slice(0, 10);
+    const [y, m] = iso.split('-').map(Number);
+    return y === year && (m - 1) === month;
+  });
+}
+
+/**
+ * Próximas ocurrencias encadenadas desde una fecha (inclusive).
+ */
+export function proximasOcurrenciasEncadenadas(fechaMemorizadoISO, repaso, getHecho, calendarioOpts, desdeISO, count = 6) {
+  const desde = desdeISO ? parseISODate(desdeISO.slice(0, 10)) : new Date();
+  const desdeStr = toISODate(desde);
+  const todas = generarRecurrenciasEncadenadas(fechaMemorizadoISO, repaso, getHecho, calendarioOpts, { maxOcurrencias: 48 });
+  const filtradas = todas.filter(o => o.previstoHabil.slice(0, 10) >= desdeStr);
+  return filtradas.slice(0, count);
+}
+
 /**
  * Calcula fechas de repasos tras memorizar un tema
  * @param {string} fechaMemorizadoISO - YYYY-MM-DD (solo día)

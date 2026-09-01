@@ -75,8 +75,8 @@ export function estadoDerivado(tema, progreso) {
   if (progreso.repasos?.['r1m']?.hecho) return 'completado';
   if (progreso.estado === 'completado') return 'completado';
   if (progreso.repasos && Object.values(progreso.repasos).some(r => r.previsto)) {
-    // si tiene repasos pendientes y ya está memorizado
-    const pendientes = Object.entries(progreso.repasos).filter(([k, v]) => !v.hecho && k !== 'r3m');
+    // si tiene repasos pendientes y ya está memorizado — r3m y su cadena r3m_2, r3m_3... son mantenimiento, no cuentan como pendiente
+    const pendientes = Object.entries(progreso.repasos).filter(([k, v]) => !v.hecho && !k.startsWith('r3m'));
     if (pendientes.length > 0 && ['memorizado', 'repaso-pendiente'].includes(progreso.estado)) return 'repaso-pendiente';
   }
   return progreso.estado || 'no-iniciado';
